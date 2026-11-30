@@ -724,6 +724,9 @@
           "maxItems": 60,
           "minItems": 1,
           "uniqueItems": true
+        },
+        "blinkUrl": {
+          "$ref": "#/definitions/HttpsUrl"
         }
       },
       "required": [
@@ -2203,6 +2206,13 @@
         },
         "origin": {
           "$ref": "#/definitions/HttpsUrl"
+        },
+        "applicationProvider": {
+          "type": "string",
+          "enum": [
+            "own",
+            "blink"
+          ]
         }
       },
       "required": [

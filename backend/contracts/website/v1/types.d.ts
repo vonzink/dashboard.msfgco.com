@@ -153,6 +153,7 @@ export type PublicOfficer = {
   "biography": PlainText;
   "specialties": Array<PlainText>;
   "licensedStates": Array<StateCode>;
+  "blinkUrl"?: HttpsUrl;
 };
 
 export type PublicTestimonial = {
@@ -466,6 +467,7 @@ export type SiteSettings = {
   "links": Array<PublicLink>;
 };
   "origin": HttpsUrl;
+  "applicationProvider"?: "own" | "blink";
 };
 
 export type PublicationId = Id;
