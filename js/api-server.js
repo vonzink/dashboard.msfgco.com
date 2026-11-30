@@ -178,6 +178,11 @@ const ServerAPI = {
             error.status = status;
         }
 
+        // Website editor: officer names a refused publication is waiting on (plain strings, bounded).
+        if (Array.isArray(body.officers)) {
+            error.officers = body.officers.filter(function (name) { return typeof name === "string"; }).slice(0, 50);
+        }
+
         var code = body.code;
         if (typeof code !== "string" || !/^[A-Z][A-Z0-9_]{0,63}$/.test(code)) {
             return error;

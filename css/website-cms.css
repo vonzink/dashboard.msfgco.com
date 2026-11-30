@@ -59,6 +59,10 @@ input[type='checkbox'] { width: 19px; height: 19px; accent-color: #2f5e4c; }
 .publication-state { margin-top: 24px; padding-top: 20px; border-top: 1px solid #e0e4ea; }
 .publication-state p { font-size: 12px; overflow-wrap: anywhere; }
 .local-note { color: #626d77; font-size: 12px; margin: 24px 0 0; }
+.publication-history { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--border-color, #e0e4ea); }
+.history-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.history-list li { display: grid; gap: 4px; padding: 10px 12px; border: 1px solid var(--border-color, #e0e4ea); border-radius: 8px; overflow-wrap: anywhere; }
+.history-list .button { justify-self: start; }
 dialog { width: min(600px, calc(100% - 32px)); border: 0; border-radius: 12px; padding: 32px; color: #202936; box-shadow: 0 16px 60px #0005; }
 dialog::backdrop { background: #14282399; backdrop-filter: blur(3px); }
 .close-dialog { position: absolute; right: 12px; top: 8px; padding: 8px 13px; background: transparent; border: 0; font-size: 24px; color: #405348; }

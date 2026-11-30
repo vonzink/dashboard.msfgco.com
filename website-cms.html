@@ -16,9 +16,9 @@
 </head>
 <body>
   <a class="skip-link" href="#editor">Skip to editor</a>
-  <div class="review-banner">Website editor preview — production integration pending</div>
+  <div id="environment-banner" class="review-banner" role="note">Checking where publishing goes…</div>
   <header class="cms-header">
-    <div><a id="back-dashboard" href="/">Back to dashboard</a><p class="brand">MSFG <span>Website</span></p><h1>Website publishing</h1><p>Save a draft. Review a version. Publish when it is ready.</p></div>
+    <div><a id="back-dashboard" href="/">Back to dashboard</a><p class="brand">MSFG <span>Website</span></p><h1>Website publishing</h1><p>Save a draft. Review a version. Publish when it is ready. Only dashboard admins can use this page.</p></div>
     <a id="open-homepage" class="button secondary" href="#" hidden target="_blank" rel="noopener noreferrer">Open published homepage <span aria-hidden="true">↗</span></a>
   </header>
   <main class="cms-shell">
@@ -70,22 +70,28 @@
       </section>
       <aside class="panel publish-panel" aria-labelledby="publish-title">
         <p class="eyebrow">2 · Review & publish</p><h2 id="publish-title">Choose a saved version</h2>
-        <p class="muted">Only the version selected below will be published. Other saved drafts stay private.</p>
+        <p class="muted">Publishing puts the selected version on the website. Other saved drafts stay private.</p>
         <label for="revision-picker">Saved revision <select id="revision-picker" disabled><option>No revisions loaded</option></select></label>
         <div id="revision-preview" class="revision-preview" aria-live="polite"><p class="muted">Select a saved revision to inspect its content.</p></div>
         <button id="preview-page-revision" type="button" class="button secondary" disabled>Preview saved content</button>
         <button id="review-publish" type="button" class="button" disabled>Review publication</button>
-        <div class="publication-state"><h3>Current publication</h3><p id="publication-id">Not loaded</p><p id="adoption-status" class="muted">Website adoption is checked separately.</p></div>
+        <div class="publication-state"><h3>Current publication</h3><p id="publication-id">Not loaded</p><p id="adoption-status" class="muted">The website picks up a new publication on its next check, usually within a minute.</p></div>
+        <section class="publication-history" aria-labelledby="history-title"><h3 id="history-title">Publication history</h3><p class="muted">Rolling back makes an earlier publication the live website again, with all of its content, including officers and the application provider. It deletes nothing and does not change your drafts. You can publish again afterwards.</p><ol id="history-list" class="history-list"></ol><p id="history-empty" class="muted" hidden>No earlier publications are listed yet.</p></section>
       </aside>
     </div>
-    <p class="local-note">This isolated review does not publish to the live MSFG website. Staff authentication, media uploads, and production dashboard navigation are connected in later integration steps.</p>
   </main>
   <dialog id="publish-confirmation" aria-labelledby="confirmation-title" aria-describedby="confirmation-note">
     <form method="dialog"><button class="close-dialog" aria-label="Close publication review">×</button></form>
-    <p class="eyebrow">Publication review</p><h2 id="confirmation-title">Publish this saved version?</h2>
-    <p id="confirmation-note">This publishes the complete selected content revision. Other saved drafts remain private. Unsaved form changes are not included.</p>
+    <p class="eyebrow">Publication review</p><h2 id="confirmation-title">Publish this saved version to the website?</h2>
+    <p id="confirmation-note">This puts the complete selected revision on the website. Visitors see it after the website's next check, usually within a minute. Other saved drafts stay private. Unsaved form changes are not included. You can roll back afterwards from the publication history.</p>
     <div id="confirmation-summary" class="revision-preview"></div>
-    <div class="dialog-actions"><button id="cancel-publish" type="button" class="button secondary">Keep as draft</button><button id="confirm-publish" type="button" class="button">Publish selected revision</button></div>
+    <div class="dialog-actions"><button id="cancel-publish" type="button" class="button secondary">Do not publish</button><button id="confirm-publish" type="button" class="button">Publish to the website</button></div>
+  </dialog>
+  <dialog id="rollback-confirmation" aria-labelledby="rollback-title" aria-describedby="rollback-note">
+    <form method="dialog"><button class="close-dialog" aria-label="Close rollback review">×</button></form>
+    <p class="eyebrow">Rollback review</p><h2 id="rollback-title">Roll the website back?</h2>
+    <p id="rollback-note"></p>
+    <div class="dialog-actions"><button id="cancel-rollback" type="button" class="button secondary">Keep the current website</button><button id="confirm-rollback" type="button" class="button">Roll back the website</button></div>
   </dialog>
   <dialog id="content-visual-preview" aria-labelledby="content-preview-title" class="content-preview-dialog">
     <form method="dialog"><button class="close-dialog" aria-label="Close content preview">×</button></form>

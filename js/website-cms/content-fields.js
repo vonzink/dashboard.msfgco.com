@@ -106,12 +106,21 @@
       host.append(make('h3', 'Company contact details'), make('p', 'These details appear wherever the published website uses company contact information.', 'muted'));
       for (const [key, label, type] of [['phoneDisplay','Phone number','text'],['phoneHref','Phone link (tel:+ country code and number)','text'],['email','Contact email','email'],['nmls','Company NMLS','text'],['nmlsConsumerAccessUrl','NMLS consumer access URL','url']]) field(host, label, `site-${key}`, draft.contact, key, { type });
       field(host, 'Office address', 'site-address', draft.legal, 'address', { multiline: true });
+      host.append(make('h3', 'Application provider'), make('p', 'Who runs the loan application behind every Apply button. "Website application" is the application on this website. "Blink" sends each visitor to their loan officer\'s own Blink address, so every loan officer needs one (see Loan officer profiles). If a visitor has not chosen a loan officer, Apply shows the loan officer list with the line "Choose a loan officer to start". Publishing is refused while Blink is chosen and any loan officer has no address.', 'muted'));
+      draft.applicationProvider = draft.applicationProvider ?? 'own'; // A publication without the setting already means the website application.
+      field(host, 'Application provider', 'site-application-provider', draft, 'applicationProvider', { choices: [{ value: 'own', label: 'Website application' }, { value: 'blink', label: 'Blink' }] });
     } else if (kind === 'officer') {
       for (const [key,label,type] of [['name','Officer name','text'],['nmls','Officer NMLS','text'],['phone','Officer phone','text'],['email','Officer email','email']]) field(host,label,`officer-${key}`,draft,key,{type});
       field(host,'Biography','officer-biography',draft,'biography',{multiline:true,rows:7});
       field(host,'Specialties (one per line)','officer-specialties',draft,'specialties',{multiline:true,lines:true,optional:true});
       field(host,'Licensed states (two-letter codes, one per line)','officer-states',draft,'licensedStates',{multiline:true,lines:true});
       field(host,'Profile photo','officer-photo',draft,'photoAsset',{choices:[...new Set([draft.photoAsset,...photoAssets])]});
+      field(host,'Blink application address (https only; may be empty while the provider is the website application)','officer-blink',draft,'blinkUrl',{type:'url',optional:true,maxLength:2048,pattern:'^https://[^\\s<>\\\\]+$'});
+      // The slug is the officer's identity. It is shown read-only; it is set when the profile is created and never edited here.
+      const slugWrapper = make('div', undefined, 'cms-field'); const slugLabel = make('label', 'Profile link name (slug, read-only)'); slugLabel.htmlFor = 'officer-slug';
+      const slugInput = make('input'); slugInput.id = 'officer-slug'; slugInput.type = 'text'; slugInput.readOnly = true; slugInput.value = draft.slug;
+      slugWrapper.append(slugLabel, slugInput, make('p', 'This must equal the officer\'s link name in the Suite. The Suite uses it to select the officer when a client arrives from their link. It cannot be changed here.', 'muted'));
+      host.append(slugWrapper);
       host.append(make('p', 'Profile identity and URL are retained. Confirm licensing information before publishing.', 'muted'));
     } else {
       draft.sections.forEach((section, index) => {
@@ -167,10 +176,10 @@
     if(kind==='site'){
       parent.append(make('h3',content.company.shortName));
       for(const key of ['phoneDisplay','phoneHref','email','nmls','nmlsConsumerAccessUrl'])parent.append(make('p',`${{phoneDisplay:'Phone',phoneHref:'Phone link',email:'Email',nmls:'NMLS',nmlsConsumerAccessUrl:'NMLS link'}[key]}: ${content.contact[key]}`));
-      parent.append(make('p',content.legal.address));return;
+      parent.append(make('p',content.legal.address),make('p',`Application provider: ${content.applicationProvider==='blink'?'Blink':'Website application'}`));return;
     }
     if(kind==='officer'){
-      parent.append(make('h3',content.name),make('p',`NMLS ${content.nmls}`),make('p',content.phone),make('p',content.email),make('p',content.biography),make('p',`Specialties: ${content.specialties.join(', ')}`),make('p',`Licensed states: ${content.licensedStates.join(', ')}`),make('p',`Photo: ${content.photoAsset}`));return;
+      parent.append(make('p',`Link name (slug): ${content.slug}`),make('p',`Blink address: ${content.blinkUrl||'Not set'}`),make('h3',content.name),make('p',`NMLS ${content.nmls}`),make('p',content.phone),make('p',content.email),make('p',content.biography),make('p',`Specialties: ${content.specialties.join(', ')}`),make('p',`Licensed states: ${content.licensedStates.join(', ')}`),make('p',`Photo: ${content.photoAsset}`));return;
     }
     for(const section of content.sections){
       const area=make('section',undefined,'content-preview-section');parent.append(area);

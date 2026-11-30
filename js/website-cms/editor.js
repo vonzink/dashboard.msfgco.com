@@ -3,7 +3,7 @@
 (function () {
   'use strict';
   const byId = id => document.getElementById(id);
-  const state = { entities: [], detail: null, publication: null, selected: null, dirty: false, busy: false, pending: null, recovering: false, media: [], library: [], libraryMedia: [], artwork: [], libraryDetail: null, libraryDirty: false, libraryRevision: null, previewHeroes: [], previewDefaults: null };
+  const state = { history: [], pendingRollback: null, entities: [], detail: null, publication: null, selected: null, dirty: false, busy: false, pending: null, recovering: false, media: [], library: [], libraryMedia: [], artwork: [], libraryDetail: null, libraryDirty: false, libraryRevision: null, previewHeroes: [], previewDefaults: null };
   const form = byId('draft-form');
   const dialog = byId('publish-confirmation');
   const clone = value => JSON.parse(JSON.stringify(value));
@@ -20,13 +20,13 @@
     const messages = {
       400: 'Some fields could not be accepted. Check the content and try again.',
       401: 'Your staff session is no longer available. Sign in through the dashboard before continuing.',
-      403: 'Your account is not permitted to make this website change.',
+      403: 'Only dashboard admins can change the website. Your account is not permitted to make this change.',
       404: 'This page or revision is no longer available. Refresh the revision list.',
       409: 'Another revision or publication changed first. Your input is still here. Review the latest version before saving or publishing again.',
       422: 'The selected content did not pass publication validation. Check the fields and media references before trying again.',
       503: 'The publishing service is temporarily unavailable. Your input is still here.',
     };
-    byId('error').textContent = messages[error.status] || 'The result could not be confirmed. Your input is still here. Refresh revisions to check the result before trying again.';
+    byId('error').textContent = error.officers?.length ? `Publishing is stopped. The application provider is Blink, and these loan officers have no Blink address: ${error.officers.join(', ')}. Add their addresses in the loan officer profiles, save and publish those profiles, or choose the website application, then publish again.` : error.message === 'website_publication_already_current' ? 'That publication is already the live website.' : messages[error.status] || 'The result could not be confirmed. Your input is still here. Refresh revisions to check the result before trying again.';
     if (state.recovering) byId('error').textContent += ' Retry this publication before editing or choosing another revision.';
     byId('error').hidden = false;
   }
@@ -50,6 +50,9 @@
     for (const note of document.querySelectorAll('.assignment-note')) note.textContent = state.dirty ? 'Save or refresh your page edits before assigning a library hero.' : 'Assignment saves a new page revision. It does not publish or alter the library.';
     byId('library-draft-state').textContent = state.libraryDirty ? 'Unsaved changes' : state.libraryDetail ? 'Saved version loaded' : 'Not loaded';
     byId('preview-page-revision').disabled = state.busy || !state.selected;
+    for (const button of document.querySelectorAll('[data-rollback]')) button.disabled = state.busy || state.recovering;
+    byId('confirm-rollback').disabled = state.busy || !state.pendingRollback;
+    byId('cancel-rollback').disabled = state.busy;
     byId('content-import').hidden = state.detail?.entity.kind !== 'page' || !state.detail?.hasContentImport;
     byId('load-website-copy').hidden = byId('content-import').hidden;
     byId('load-website-copy').disabled = state.busy || state.recovering;
@@ -69,7 +72,11 @@
     if (!csrf) { const error = new Error('local_session_missing'); error.status = 403; throw error; }
     headers['X-CSRF-Token'] = csrf;
     const response = await fetch(`/api/website-cms${path}`, { ...optionsWithHeaders, credentials: 'same-origin' });
-    if (!response.ok) { const error = new Error('website_request_failed'); error.status = response.status; throw error; }
+    if (!response.ok) {
+      const error = new Error('website_request_failed'); error.status = response.status;
+      try { const body = await response.json(); if (Array.isArray(body.officers)) error.officers = body.officers.filter(name => typeof name === 'string').slice(0, 50); if (typeof body.error === 'string') error.message = body.error; } catch { /* No readable body. */ }
+      throw error;
+    }
     return response.status === 204 ? null : response.json();
   }
   function field(labelText, id, value, options = {}) {
@@ -204,6 +211,39 @@
     renderEntityPicker(state.detail ? entityKey(state.detail.entity) : undefined);
     // Only refresh profile-reference choices. Keep unsaved fields and editor base.
     contentEditor?.updateEntities(state.entities);
+  }
+  function actorWhen(item) {
+    const when = item.at ? new Date(item.at) : null;
+    const text = when && !Number.isNaN(when.getTime()) ? when.toLocaleString() : 'time unknown';
+    return `${item.actorName || 'Unknown user'}, ${text}`;
+  }
+  function renderHistory() {
+    const list = byId('history-list'); list.replaceChildren();
+    byId('history-empty').hidden = state.history.length > 0;
+    for (const item of state.history) {
+      const entry = node('li');
+      const kind = item.kind === 'rollback' ? 'Rolled back to' : item.kind === 'initial' ? 'First release' : 'Published';
+      entry.append(node('strong', `${item.isCurrent ? 'Live now · ' : ''}${kind}`), node('span', item.publicationId), node('span', actorWhen(item), 'muted'));
+      if (!item.isCurrent) {
+        const button = node('button', 'Roll back to this publication', 'button secondary'); button.type = 'button'; button.dataset.rollback = item.publicationId;
+        button.addEventListener('click', () => openRollback(item));
+        entry.append(button);
+      }
+      list.append(entry);
+    }
+    updateControls();
+  }
+  async function loadHistory() {
+    try { const result = await request('/publications'); state.history = result.publications || []; }
+    catch { state.history = []; }
+    renderHistory();
+  }
+  function openRollback(item) {
+    if (state.busy || !state.publication) return;
+    // Keep this request after an ambiguous failure, so a retry can reconcile with the first attempt.
+    if (state.pendingRollback?.publicationId !== item.publicationId) state.pendingRollback = { publicationId: item.publicationId, requestId: `rollback-${crypto.randomUUID()}`, expectedGeneration: state.publication.generation };
+    byId('rollback-note').textContent = `The website will show publication ${item.publicationId} again (${item.kind === 'rollback' ? 'rolled back to' : item.kind === 'initial' ? 'first release' : 'published'} by ${actorWhen(item)}), with all of its content: page text, loan officers, and the application provider. Visitors see it after the website's next check, usually within a minute. Nothing is deleted. Your drafts do not change, and you can publish again afterwards. This action is recorded with your name and the time.`;
+    updateControls(); byId('rollback-confirmation').showModal();
   }
   async function loadEntities(id, selectedId) {
     const result = await request('/entities?kind=all');
@@ -525,7 +565,7 @@
   });
   byId('refresh').addEventListener('click', () => {
     if (!mayDiscard() || !mayDiscardLibrary()) return;
-    task(async () => { await loadEntities(state.detail ? entityKey(state.detail.entity) : undefined, state.selected?.revisionId); await loadLibrary(); message('Revision list refreshed. Published content and saved drafts are shown separately.'); });
+    task(async () => { await loadEntities(state.detail ? entityKey(state.detail.entity) : undefined, state.selected?.revisionId); await loadLibrary(); await loadHistory(); message('Revision list refreshed. Published content and saved drafts are shown separately.'); });
   });
   byId('revision-picker').addEventListener('change', event => {
     state.selected = [...state.detail.revisions, ...(state.detail.published ? [state.detail.published] : [])].find(revision => revision.revisionId === event.target.value);
@@ -555,14 +595,15 @@
       }
       state.pending = null; state.recovering = false; dialog.close();
       state.publication = result; renderPublication();
-      message(`Published ${result.publicationId}; website adoption pending. Other saved drafts remain private.`);
-      byId('adoption-status').textContent = 'Published; website adoption pending. Open the homepage to check its next content refresh.';
+      message(`Published ${result.publicationId}. The website picks it up on its next check, usually within a minute. Other saved drafts stay private.`);
+      byId('adoption-status').textContent = 'Published. The website has not necessarily shown it yet: it picks up a new publication on its next check, usually within a minute.';
       // Refresh the publication/revision panel without replacing unsaved edits.
       const detail = await request(`/entities/${state.detail.entity.kind}/${encodeURIComponent(state.detail.entity.id)}`);
       const oldLatest = state.detail.latest;
       state.detail = { ...detail, latest: oldLatest };
       renderRevisions(pending.selections[0].revisionId);
       await refreshEntitySummaries();
+      await loadHistory();
     });
   });
   try {
@@ -629,5 +670,33 @@
   byId('hero-preview-slot').addEventListener('change', renderVisualHero);
   byId('hero-visual-preview').addEventListener('close', () => { stopVisualPreview(); byId('hero-preview-stage').replaceChildren(); state.previewHeroes = []; state.previewDefaults = null; });
   window.addEventListener('beforeunload', event => { if (state.dirty || state.libraryDirty) { event.preventDefault(); event.returnValue = ''; } });
-  task(async () => { await loadEntities(); await loadLibrary(); message('Ready to edit. Saved drafts stay private until you publish a selected version.'); });
+  byId('cancel-rollback').addEventListener('click', () => byId('rollback-confirmation').close());
+  byId('rollback-confirmation').addEventListener('cancel', event => { if (state.busy) event.preventDefault(); });
+  byId('confirm-rollback').addEventListener('click', () => {
+    if (!state.pendingRollback) return;
+    const pending = clone(state.pendingRollback);
+    task(async () => {
+      let result;
+      try { result = await request(`/publications/${encodeURIComponent(pending.publicationId)}/rollback`, { method: 'POST', body: JSON.stringify({ requestId: pending.requestId, expectedGeneration: pending.expectedGeneration }) }); }
+      catch (error) {
+        // A definite refusal needs a fresh look at the history. Only an ambiguous outcome keeps the request id.
+        if ([400, 403, 404, 409, 422].includes(error.status)) state.pendingRollback = null;
+        byId('rollback-confirmation').close();
+        throw error;
+      }
+      state.pendingRollback = null; byId('rollback-confirmation').close();
+      state.publication = result; renderPublication();
+      message(`The website was rolled back to publication ${result.publicationId}. It picks that up on its next check, usually within a minute. Nothing was deleted and your drafts did not change.`);
+      byId('adoption-status').textContent = 'Rolled back. The website has not necessarily shown it yet: it picks up the change on its next check, usually within a minute.';
+      await loadHistory();
+      if (state.dirty) await refreshEntitySummaries(); else await loadEntities(state.detail ? entityKey(state.detail.entity) : undefined);
+    });
+  });
+  (function renderEnvironment() {
+    const origin = websiteOrigin();
+    byId('environment-banner').textContent = origin
+      ? `Publishing from this page updates ${origin.host}. The website picks up a new publication within about a minute.`
+      : 'Publishing from this page updates the website connected to this dashboard. The website picks up a new publication within about a minute.';
+  })();
+  task(async () => { await loadEntities(); await loadLibrary(); await loadHistory(); message('Ready to edit. Saved drafts stay private until you publish a selected version.'); });
 })();
