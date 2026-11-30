@@ -11,12 +11,9 @@
  *       Export the website-owned hero/content catalogs into a bundle directory.
  *   node scripts/website-cms-admin.js initialize
  *       Seed editorial history from the active publication (once; identical rerun is a no-op).
- *   node scripts/website-cms-admin.js bootstrap-manager <email>
- *       One-time: grant website.roles.manage to an active dashboard user.
- *   node scripts/website-cms-admin.js grant <managerEmail> <userEmail> <capabilities|none>
- *       Replace a user's website capabilities (comma list), audited as the manager.
- *       Capabilities: website.edit, website.publish, website.profile.self, website.roles.manage
- *   node scripts/website-cms-admin.js show-grants
+ *   node scripts/website-cms-admin.js show-editors
+ *       List who may use the editor: the active dashboard admins (owner ruling 2026-11-30).
+ *       There are no per-user grants: a dashboard admin is an editor and a publisher.
  *
  * Exit codes: 0 ok, 1 failed, 2 usage error.
  */
@@ -27,14 +24,8 @@ const { writeCatalogBundle } = require('../services/websiteCms/catalogBundle');
 
 function usage(message) {
   if (message) console.error(message);
-  console.error('Usage: website-cms-admin.js export-catalog <websiteRepo> <outDir> | initialize | bootstrap-manager <email> | grant <managerEmail> <userEmail> <caps|none> | show-grants');
+  console.error('Usage: website-cms-admin.js export-catalog <websiteRepo> <outDir> | initialize | show-editors');
   process.exit(2);
-}
-
-async function userByEmail(pool, email) {
-  const [[user]] = await pool.query('SELECT id, is_active FROM users WHERE email = ?', [email]);
-  if (!user) throw Error(`No dashboard user with email ${email}`);
-  return user;
 }
 
 async function exportCatalog(websiteRepo, outDir) {
@@ -49,7 +40,7 @@ async function exportCatalog(websiteRepo, outDir) {
 async function main() {
   const [command, ...args] = process.argv.slice(2);
   if (command === 'export-catalog') return exportCatalog(...args);
-  if (!['initialize', 'bootstrap-manager', 'grant', 'show-grants'].includes(command)) usage();
+  if (!['initialize', 'show-editors'].includes(command)) usage();
 
   const { pool, repository, publicationStore } = await createWebsiteCmsAdapters();
   try {
@@ -57,23 +48,10 @@ async function main() {
       const { snapshot } = await publicationStore.readCurrent();
       await repository.initialize({ snapshot });
       console.log(`Editorial history initialized from publication ${snapshot.publicationId}`);
-    } else if (command === 'bootstrap-manager') {
-      if (!args[0]) usage('bootstrap-manager needs <email>');
-      const user = await userByEmail(pool, args[0]);
-      await repository.bootstrapRoleManager({ userId: user.id });
-      console.log(`Granted website.roles.manage to user ${user.id}`);
-    } else if (command === 'grant') {
-      const [managerEmail, userEmail, list] = args;
-      if (!managerEmail || !userEmail || !list) usage('grant needs <managerEmail> <userEmail> <capabilities|none>');
-      const manager = await userByEmail(pool, managerEmail);
-      const target = await userByEmail(pool, userEmail);
-      const capabilities = list === 'none' ? [] : list.split(',').map(value => value.trim()).filter(Boolean);
-      await repository.setGrants({ actor: { id: manager.id, is_active: manager.is_active }, userId: target.id, capabilities });
-      console.log(`User ${target.id} website capabilities: ${capabilities.length ? capabilities.sort().join(', ') : '(none)'}`);
-    } else if (command === 'show-grants') {
-      const [rows] = await pool.query('SELECT g.user_id, u.email, u.is_active, GROUP_CONCAT(g.capability ORDER BY g.capability) AS capabilities FROM website_cms_grants g JOIN users u ON u.id = g.user_id GROUP BY g.user_id, u.email, u.is_active ORDER BY g.user_id');
-      for (const row of rows) console.log(`${row.user_id}\t${row.email}\tactive=${row.is_active}\t${row.capabilities}`);
-      if (!rows.length) console.log('(no website grants)');
+    } else if (command === 'show-editors') {
+      const [rows] = await pool.query("SELECT id, email, is_active FROM users WHERE LOWER(role)='admin' ORDER BY id");
+      for (const row of rows) console.log(`${row.id}\t${row.email}\tactive=${row.is_active}`);
+      if (!rows.length) console.log('(no dashboard admins)');
     }
   } finally {
     await pool.end();

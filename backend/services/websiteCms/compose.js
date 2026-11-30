@@ -9,7 +9,7 @@
  *     s3 (WEBSITE_CMS_PUBLICATION_BUCKET, WEBSITE_CMS_PUBLICATION_REGION, default us-east-1);
  *   - the website-owned hero/content catalogs from the bundle at WEBSITE_CMS_CATALOG_DIR.
  *
- * Grants are never configured here. They are managed with scripts/website-cms-admin.js.
+ * Who may use the editor is not configured here: active dashboard admins (see mysql.js grantsFor).
  * Authentication stays in routes/websiteCms/dashboard.js (existing dashboard auth).
  */
 const { isAbsolute } = require('node:path');
@@ -22,7 +22,7 @@ const { readCatalogBundle } = require('./catalogBundle');
 // Methods the HTTP router calls. The deferred service exposes exactly these.
 const ROUTER_METHODS = [
   'listHeroes', 'getHero', 'saveHeroRevision', 'assignHero', 'importPageContent',
-  'listEntities', 'getEntity', 'saveRevision', 'publishSelection', 'getPublication', 'rollbackPublication',
+  'listEntities', 'getEntity', 'saveRevision', 'publishSelection', 'getPublication', 'rollbackPublication', 'listPublications',
 ];
 
 function configError(name) {

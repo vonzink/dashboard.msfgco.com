@@ -1,11 +1,9 @@
 const { createHash } = require('node:crypto');
 const { isDeepStrictEqual: equal } = require('node:util');
 const { parseSiteSnapshot } = require('../../contracts/website/v1');
-const { authorizeWebsiteAction } = require('./authz');
 const { CmsError, fail } = require('./errors');
 const { same, allEntities } = require('./contentEntities');
 
-const allowed = new Set(['website.edit', 'website.publish', 'website.profile.self', 'website.roles.manage']);
 const invalid = () => fail(409, 'website_editorial_state_conflict');
 const json = value => typeof value === 'string' ? JSON.parse(value) : value;
 const digest = value => createHash('sha256').update(value).digest('hex');
@@ -14,26 +12,16 @@ function canonical(value) {
   if (value && typeof value === 'object') return Object.fromEntries(Object.keys(value).sort().map(key => [key, canonical(value[key])]));
   return value;
 }
-function userId(value) {
-  if (!/^[1-9][0-9]{0,9}$/.test(String(value)) || Number(value) > 2147483647) fail(400, 'website_user_invalid');
-  return String(value);
-}
 function appendOnly(before, after) {
   if (after.length < before.length || !before.every((item, index) => equal(item, after[index]))) invalid();
   return after.slice(before.length);
 }
+/** Owner ruling 2026-11-30: "the admins get the editors". Every active dashboard admin may edit and publish; nobody else. */
+const ADMIN_CAPABILITIES = ['website.edit', 'website.publish'];
 async function grantsFor(c) {
-  // Lock only staff with an explicit grant. Their active flag stays stable until commit.
-  const [rows] = await c.query('SELECT g.user_id, g.capability, u.is_active FROM website_cms_grants g JOIN users u ON u.id=g.user_id ORDER BY g.user_id, g.capability FOR SHARE');
-  const grants = new Map();
-  for (const row of rows) {
-    if (!allowed.has(row.capability)) fail(503, 'website_grants_invalid');
-    if (row.is_active !== 1) continue;
-    const id = String(row.user_id);
-    if (!grants.has(id)) grants.set(id, { userId: id, capabilities: [] });
-    grants.get(id).capabilities.push(row.capability);
-  }
-  return [...grants.values()];
+  // Lock the admin rows so an admin's role and active flag stay stable until commit.
+  const [rows] = await c.query("SELECT id, is_active FROM users WHERE LOWER(role)='admin' ORDER BY id FOR SHARE");
+  return rows.filter(row => row.is_active === 1).map(row => ({ userId: String(row.id), capabilities: [...ADMIN_CAPABILITIES] }));
 }
 async function authority(c) {
   const [[row]] = await c.query('SELECT seed_sha256, roles_bootstrapped FROM website_cms_authority WHERE singleton=1');
@@ -196,36 +184,6 @@ function createMysqlCmsRepository({ pool, lockTimeoutSeconds = 5 } = {}) {
         await audit(c, { action: 'initialize', actorId: 'system-bootstrap', publicationId: snapshot.publicationId, at: new Date().toISOString() });
       });
     },
-    async bootstrapRoleManager({ userId: target }) {
-      target = userId(target);
-      return locked(async c => {
-        const row = await authority(c);
-        if (row.roles_bootstrapped) fail(409, 'website_roles_bootstrapped');
-        const [existing] = await c.query('SELECT 1 FROM website_cms_grants LIMIT 1');
-        if (existing.length) invalid();
-        await activeTarget(c, target);
-        await c.execute('INSERT INTO website_cms_grants (user_id,capability) VALUES (?,?)', [target, 'website.roles.manage']);
-        await c.query('UPDATE website_cms_authority SET roles_bootstrapped=1 WHERE singleton=1');
-        await grantAudit(c, 'system-bootstrap', target, [], ['website.roles.manage']);
-      });
-    },
-    async setGrants({ actor, userId: target, capabilities }) {
-      target = userId(target);
-      if (!Array.isArray(capabilities) || new Set(capabilities).size !== capabilities.length || !capabilities.every(cap => allowed.has(cap))) fail(400, 'website_grants_invalid');
-      capabilities = [...capabilities].sort();
-      return locked(async c => {
-        await authority(c);
-        const grants = await grantsFor(c);
-        authorizeWebsiteAction(actor, 'website.roles.manage', grants);
-        await activeTarget(c, target, capabilities.length > 0);
-        const [stored] = await c.execute('SELECT capability FROM website_cms_grants WHERE user_id=? ORDER BY capability FOR SHARE', [target]);
-        const prior = stored.map(row => row.capability);
-        if (equal(prior, capabilities)) return;
-        await c.execute('DELETE FROM website_cms_grants WHERE user_id=?', [target]);
-        for (const capability of capabilities) await c.execute('INSERT INTO website_cms_grants (user_id,capability) VALUES (?,?)', [target, capability]);
-        await grantAudit(c, String(actor.id), target, prior, capabilities);
-      });
-    },
     async transaction(operation) {
       return locked(async (c, session) => {
         await authority(c);
@@ -246,12 +204,5 @@ function createMysqlCmsRepository({ pool, lockTimeoutSeconds = 5 } = {}) {
       });
     },
   };
-}
-async function activeTarget(c, target, requireActive = true) {
-  const [[user]] = await c.execute('SELECT is_active FROM users WHERE id=? FOR SHARE', [target]);
-  if (!user || (requireActive && user.is_active !== 1)) fail(400, 'website_active_user_required');
-}
-async function grantAudit(c, actorId, userId, prior, capabilities) {
-  await audit(c, { action: 'set-website-grants', actorId, userId, prior, capabilities, at: new Date().toISOString() });
 }
 module.exports = { createMysqlCmsRepository };

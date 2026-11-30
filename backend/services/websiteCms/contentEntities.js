@@ -36,6 +36,8 @@ function protect(entity, original, content) {
   if (entity.kind === 'site') {
     const allowed = copy(original);
     allowed.contact = copy(content.contact);
+    // Contract 1.2.0: the application provider is the one site setting besides contact that staff may change.
+    if (content.applicationProvider === undefined) delete allowed.applicationProvider; else allowed.applicationProvider = content.applicationProvider;
     if (!allowed.legal || !content.legal) fail(422, 'website_content_invalid');
     allowed.legal.address = content.legal.address;
     if (!equal(allowed, content)) fail(422, 'website_protected_content');
@@ -46,4 +48,9 @@ function protect(entity, original, content) {
       || !Array.isArray(content.sections) || !equal(content.sections.map(row => [row.id, row.type]), original.sections.map(row => [row.id, row.type]))) fail(422, 'website_protected_content');
   }
 }
-module.exports = { kinds, same, validateEntity, contentFor, allEntities, seedPublished, replace, protect };
+/** Officers who still need a Blink address while the provider is Blink (contract 1.2.0). */
+function officersMissingBlink(snapshot) {
+  if (snapshot.site?.applicationProvider !== 'blink') return [];
+  return snapshot.officers.filter(officer => !officer.blinkUrl).map(officer => officer.name);
+}
+module.exports = { officersMissingBlink, kinds, same, validateEntity, contentFor, allEntities, seedPublished, replace, protect };

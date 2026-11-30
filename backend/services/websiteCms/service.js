@@ -5,7 +5,7 @@ const { CmsError, fail } = require('./errors');
 const { hash, validateBundle } = require('./integrity');
 const { createHeroLibrary } = require('./heroLibrary');
 const { createContentCatalog } = require('./contentCatalog');
-const { kinds, same, validateEntity, contentFor, seedPublished, replace, protect } = require('./contentEntities');
+const { kinds, same, validateEntity, contentFor, seedPublished, replace, protect, officersMissingBlink } = require('./contentEntities');
 const copy = value => structuredClone(value);
 const idPattern = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 function createWebsiteCmsService({ repository, publicationStore, heroCatalog, contentCatalog, now = () => new Date(), makeId = () => randomUUID() }) {
@@ -164,6 +164,9 @@ function createWebsiteCmsService({ repository, publicationStore, heroCatalog, co
           } else replace(snapshot, revision.entity, revision.content, revision.revisionId);
         }
         snapshot = merged(snapshot);
+        // Publishing is refused, naming the officers, while the provider is Blink and an officer has no address.
+        const missingBlink = officersMissingBlink(snapshot);
+        if (missingBlink.length) fail(422, 'website_blink_addresses_missing', missingBlink);
         snapshot.publicationId = `publication-${makeId()}`; snapshot.createdAt = now().toISOString();
         try { parseSiteSnapshot(snapshot); } catch { fail(422, 'website_publication_invalid'); }
         const manifest = Buffer.from(JSON.stringify(snapshot));
@@ -185,6 +188,26 @@ function createWebsiteCmsService({ repository, publicationStore, heroCatalog, co
         return record.phase === 'active' ? copy(record.result) : { publicationId, generation: record.pointer.generation, status: record.phase === 'conflict' ? 'failed' : 'candidate' };
       });
     },
+    /** Releases the dashboard activated (and the first one), newest first, for the rollback list. Nothing is deleted. */
+    async listPublications({ actor, limit = 20 } = {}) {
+      if (!Number.isSafeInteger(limit) || limit < 1 || limit > 50) fail(400, 'website_request_invalid');
+      return transaction(async (state, persist) => {
+        authorizeWebsiteAction(actor, 'read', state.grants); await reconcile(state, persist);
+        const current = await publicationStore.readPointer();
+        const at = new Map(state.audit.filter(row => row.requestId).map(row => [row.requestId, row.at]));
+        const events = [];
+        const initial = state.audit.find(row => row.action === 'initialize');
+        if (initial?.publicationId) events.push({ publicationId: initial.publicationId, kind: 'initial', actorId: String(initial.actorId), at: initial.at });
+        for (const record of state.requests) {
+          if (record.phase !== 'active') continue;
+          events.push({ publicationId: record.pointer.publicationId, kind: record.kind, actorId: String(record.actorId), at: at.get(record.requestId) ?? record.pointer.activatedAt });
+        }
+        const seen = new Set();
+        const publications = events.reverse().filter(event => !seen.has(event.publicationId) && seen.add(event.publicationId)).slice(0, limit)
+          .map(event => ({ ...event, isCurrent: event.publicationId === current.publicationId }));
+        return { current: resultFor(current), publications };
+      });
+    },
     async rollbackPublication({ actor, publicationId, requestId, expectedGeneration }) {
       if (![publicationId, requestId].every(value => typeof value === 'string' && idPattern.test(value)) || !Number.isSafeInteger(expectedGeneration) || expectedGeneration < 1) fail(400, 'website_rollback_invalid');
       const requestHash = hash(Buffer.from(JSON.stringify({ operation: 'rollback', publicationId, expectedGeneration })));
@@ -194,6 +217,7 @@ function createWebsiteCmsService({ repository, publicationStore, heroCatalog, co
         if (previous) return previous;
         const current = await publicationStore.readPointer();
         if (current.generation !== expectedGeneration) fail(409, 'website_publication_conflict');
+        if (current.publicationId === publicationId) fail(409, 'website_publication_already_current');
         const target = await publicationStore.readRelease(publicationId);
         const pointer = { ...target.pointer, generation: expectedGeneration + 1, activatedAt: now().toISOString() };
         validateBundle({ ...target, pointer });
