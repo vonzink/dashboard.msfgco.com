@@ -57,8 +57,9 @@ if (process.argv[2] === 'child-save') {
   t.after(() => pool.end());
   const [tables] = await pool.query('SHOW TABLES');
   assert.equal(tables.length, 0, 'integration requires an empty disposable schema');
-  await pool.query('CREATE TABLE users (id INT PRIMARY KEY, is_active BOOLEAN NOT NULL) ENGINE=InnoDB');
-  await pool.query('INSERT INTO users VALUES (1,1),(2,1),(3,0),(4,1)');
+  await pool.query('CREATE TABLE users (id INT PRIMARY KEY, is_active BOOLEAN NOT NULL, role VARCHAR(50) NULL) ENGINE=InnoDB');
+  // Owner ruling 2026-11-30: the admins get the editors. 1 and 2 are active admins, 3 is an inactive admin, 4 is not an admin.
+  await pool.query("INSERT INTO users VALUES (1,1,'admin'),(2,1,'Admin'),(3,0,'admin'),(4,1,'manager')");
   const migration = (await Promise.all(['097_website_cms_editorial.sql', '098_website_cms_hero_library.sql', '099_website_cms_content_entities.sql'].map(name => readFile(join(__dirname, '../../db/migrations', name), 'utf8')))).join('\n');
   async function applyMigration() {
     for (const sql of migration.split(';').map(s => s.trim()).filter(Boolean)) await pool.query(sql);
@@ -76,24 +77,18 @@ if (process.argv[2] === 'child-save') {
   const get = () => service.getEntity({ actor: editor, kind: 'page', id: 'page-0' });
   const status = expected => error => error.status === expected;
 
-  await t.test('explicit seed and first role manager, active targeted grants only', async () => {
+  await t.test('explicit seed; only active dashboard admins may edit and publish', async () => {
     await assert.rejects(repository.transaction(() => {}), status(503));
     await repository.initialize(initial);
-    await assert.rejects(repository.bootstrapRoleManager({ userId: 3 }), status(400));
-    await assert.rejects(repository.bootstrapRoleManager({ userId: 9 }), status(400));
-    await assert.rejects(repository.setGrants({ actor, userId: 1, capabilities: ['website.roles.manage'] }), status(403));
-    await repository.bootstrapRoleManager({ userId: 1 });
-    await assert.rejects(repository.bootstrapRoleManager({ userId: 2 }), status(409));
-    await assert.rejects(service.listEntities({ actor }), status(403));
-    await repository.setGrants({ actor, userId: 3, capabilities: [] });
-    await assert.rejects(repository.setGrants({ actor, userId: 2, capabilities: ['website.admin'] }), status(400));
-    await repository.setGrants({ actor, userId: 1, capabilities: ['website.publish','website.roles.manage'] });
-    await repository.setGrants({ actor, userId: 2, capabilities: ['website.edit'] });
+    assert.equal(repository.setGrants, undefined, 'per-user grants no longer exist');
+    assert.ok((await service.listEntities({ actor })).entities.length > 0);
+    assert.ok((await get()).latest);
+    await assert.rejects(service.listEntities({ actor: { id: 4, is_active: true } }), status(403));
+    await assert.rejects(service.listEntities({ actor: { id: 3, is_active: true } }), status(403));
     await pool.query('UPDATE users SET is_active=0 WHERE id=2');
     await assert.rejects(get(), status(403));
     await pool.query('UPDATE users SET is_active=1 WHERE id=2');
     assert.ok((await get()).latest);
-    await assert.rejects(repository.setGrants({ actor: editor, userId: 2, capabilities: ['website.publish'] }), status(403));
   });
 
   await t.test('case-sensitive revision keys preserve both variants', async () => {
@@ -109,16 +104,14 @@ if (process.argv[2] === 'child-save') {
     assert.ok(entity.revisions.some(r => r.revisionId === second.revisionId && r.content.title === 'Case variant B'));
   });
 
-  await t.test('revokes inactive publisher grants permanently before account reactivation', async () => {
-    const formerPublisher = { id: 4, is_active: true };
-    await repository.setGrants({ actor, userId: 4, capabilities: ['website.publish'] });
-    await pool.query('UPDATE users SET is_active=0 WHERE id=4');
-    await assert.rejects(service.listEntities({ actor: formerPublisher }), status(403));
-    await repository.setGrants({ actor, userId: 4, capabilities: [] });
-    await pool.query('UPDATE users SET is_active=1 WHERE id=4');
-    await assert.rejects(service.listEntities({ actor: formerPublisher }), status(403));
-    const state = await repository.transaction(s => structuredClone(s));
-    assert.ok(state.audit.some(entry => entry.userId === '4' && entry.prior?.includes('website.publish') && entry.capabilities.length === 0));
+  await t.test('a demoted or deactivated admin loses access at once, and regains it only as an active admin', async () => {
+    const formerAdmin = { id: 2, is_active: true };
+    await pool.query("UPDATE users SET role='manager' WHERE id=2");
+    await assert.rejects(service.listEntities({ actor: formerAdmin }), status(403));
+    await pool.query("UPDATE users SET role='admin', is_active=0 WHERE id=2");
+    await assert.rejects(service.listEntities({ actor: formerAdmin }), status(403));
+    await pool.query('UPDATE users SET is_active=1 WHERE id=2');
+    assert.ok((await service.listEntities({ actor: formerAdmin })).entities.length > 0);
   });
 
   const original = (await get()).latest;
@@ -174,12 +167,11 @@ if (process.argv[2] === 'child-save') {
     assert.deepEqual(await makeRepo().transaction(state => structuredClone(state)), before);
   });
 
-  await t.test('immutable history, independent grant management, failed transaction rollback and seed identity', async () => {
+  await t.test('immutable history, failed transaction rollback and seed identity', async () => {
     const read = () => repository.transaction(state => structuredClone(state));
     const before = await read();
     await applyMigration();
     assert.deepEqual(await read(), before);
-    await assert.rejects(repository.bootstrapRoleManager({ userId: 2 }), status(409));
     for (const change of [s => s.revisions.pop(), s => s.revisions[0].content.title = 'mutated', s => s.audit.shift(), s => s.requests[0].actorId = '2', s => s.grants.pop()]) {
       await assert.rejects(repository.transaction(s => change(s)), status(409));
     }
@@ -193,16 +185,13 @@ if (process.argv[2] === 'child-save') {
     other.pages[0].title = 'Conflicting bootstrap';
     await assert.rejects(repository.initialize({ snapshot: other }), status(409));
     assert.deepEqual(await read(), before);
-    await repository.setGrants({ actor, userId: 2, capabilities: [] });
     await service.rollbackPublication({ actor, publicationId: initial.pointer.publicationId, requestId: 'durable-rollback', expectedGeneration: 2 });
-    await assert.rejects(get(), status(403));
     const after = await makeRepo().transaction(s => structuredClone(s));
     assert.equal(after.requests.length, 2);
-    assert.ok(after.audit.some(item => item.userId === '2' && item.prior?.includes('website.edit') && item.capabilities.length === 0));
+    assert.ok(after.audit.some(item => item.action === 'rollback' && item.actorId === '1'));
     assert.equal(after.latest.find(r => r.id === 'page-0').revisionId, later.revisionId);
   });
   await t.test('site and officer selected revisions survive recreation with kind-scoped catalog heads', async () => {
-    await repository.setGrants({ actor, userId: 2, capabilities: ['website.edit'] });
     for (const [kind, id] of [['site','site'], ['officer','officer-synthetic']]) {
       const before = await service.getEntity({ actor: editor, kind, id });
       const content = structuredClone(before.latest.content);

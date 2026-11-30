@@ -16,7 +16,7 @@ function createGrantedService(grants = []) {
     listEntities: async ({ actor }) => { authorizeWebsiteAction(actor, 'read', grants); return { entities: [{ kind: 'page', id: 'home' }] }; },
     getEntity: async () => ({}), saveRevision: async () => ({}),
     publishSelection: async ({ actor }) => { authorizeWebsiteAction(actor, 'website.publish', grants); return { status: 'active' }; },
-    getPublication: async () => ({}), rollbackPublication: async () => ({}),
+    getPublication: async () => ({}), rollbackPublication: async () => ({}), listPublications: async () => ({ current: {}, publications: [] }),
   };
 }
 /** Invoke actual Express routers in-process; no listening sockets or live auth dependencies. */
@@ -62,16 +62,34 @@ describe('dashboard website CMS production-auth composition', () => {
     expect(response.status).toBe(status);
     expect(response.headers['cache-control']).toBe('private, no-store');
   });
-  it('allows an active mapped editor to read without inferring a publish grant', async () => {
-    mockExistingAuthentication((req, _res, next) => { req.user = { db: { id: 1, is_active: 1, role: 'user' } }; next(); });
+  it('allows an active mapped admin editor to read without inferring a publish grant', async () => {
+    mockExistingAuthentication((req, _res, next) => { req.user = { db: { id: 1, is_active: 1, role: 'admin' } }; next(); });
     const router = createDashboardWebsiteCmsRouter({ service: createGrantedService([{ userId: '1', capabilities: ['website.edit'] }]) });
     expect((await invoke(router)).body.entities).toEqual([{ kind: 'page', id: 'home' }]);
     expect((await invoke(router, { method: 'POST', url: '/publications' })).status).toBe(403);
   });
-  it('allows explicitly granted publishers using the existing verified user mapping', async () => {
-    mockExistingAuthentication((req, _res, next) => { req.user = { db: { id: 2, is_active: true, role: 'user' } }; next(); });
+  it('allows publishers who are admins using the existing verified user mapping', async () => {
+    mockExistingAuthentication((req, _res, next) => { req.user = { db: { id: 2, is_active: 1, role: 'admin' } }; next(); });
     const router = createDashboardWebsiteCmsRouter({ service: createGrantedService([{ userId: '2', capabilities: ['website.publish'] }]) });
     expect(await invoke(router, { method: 'POST', url: '/publications' })).toMatchObject({ status: 200, body: { status: 'active' } });
+  });
+  it.each(['user', 'manager', 'processor', 'loan_officer', undefined])('is admin-only: a mapped active %s with every grant is refused on every route', async role => {
+    mockExistingAuthentication((req, _res, next) => { req.user = { db: { id: 3, is_active: 1, role }, groups: role ? [role] : [] }; next(); });
+    const router = createDashboardWebsiteCmsRouter({ service: createGrantedService([{ userId: '3', capabilities: ['website.edit', 'website.publish'] }]) });
+    for (const [method, url] of [['GET', '/entities'], ['GET', '/publications'], ['POST', '/publications'], ['POST', '/publications/p1/rollback'], ['GET', '/hero-library']]) {
+      expect((await invoke(router, { method, url })).status, `${method} ${url}`).toBe(403);
+    }
+  });
+  it('an admin acting in another role (header names a role the admin does not hold) is still checked by the active role', async () => {
+    mockExistingAuthentication((req, _res, next) => { req.user = { db: { id: 4, is_active: 1, role: 'admin' }, groups: ['admin', 'manager'] }; next(); });
+    const router = createDashboardWebsiteCmsRouter({ service: createGrantedService([{ userId: '4', capabilities: ['website.edit'] }]) });
+    expect((await invoke(router, { headers: { 'x-active-role': 'manager' } })).status).toBe(403);
+    expect((await invoke(router, { headers: { 'x-active-role': 'admin' } })).status).toBe(200);
+  });
+  it('lists publications for an admin through the history route', async () => {
+    mockExistingAuthentication((req, _res, next) => { req.user = { db: { id: 1, is_active: 1, role: 'admin' } }; next(); });
+    const router = createDashboardWebsiteCmsRouter({ service: createGrantedService([{ userId: '1', capabilities: ['website.edit'] }]) });
+    expect(await invoke(router, { url: '/publications' })).toMatchObject({ status: 200, body: { current: {}, publications: [] } });
   });
   it('passes existing authentication failures into safe CMS error handling', async () => {
     mockExistingAuthentication((_req, _res, next) => next(Error('private database connection details')));

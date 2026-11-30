@@ -6,19 +6,19 @@ const original = require.cache[authPath];
 // Only the existing auth module boundary is replaced. No JWT, DB or external calls.
 require.cache[authPath] = { id: authPath, filename: authPath, loaded: true, exports: { authenticate(req, res, next) {
   if (req.headers.authorization !== 'Bearer isolated-mount-test') return res.status(401).json({error:'test_session_required'});
-  req.user = {db:{id:1,is_active:1}}; next();
+  req.user = {db:{id:1,is_active:1,role:'admin'}}; next();
 } } };
 const { createApp } = require('../../../server');
 if (original) require.cache[authPath] = original; else delete require.cache[authPath];
 const servers = [];
 afterEach(async () => { for (const server of servers.splice(0)) { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); } });
-const service = { listEntities: async () => ({entities:[]}), getEntity: async () => ({}), saveRevision: async () => ({}), publishSelection: async () => ({status:'active'}), getPublication: async () => ({}), rollbackPublication: async () => ({}) };
+const service = { listEntities: async () => ({entities:[]}), getEntity: async () => ({}), saveRevision: async () => ({}), publishSelection: async () => ({status:'active'}), getPublication: async () => ({}), listPublications: async () => ({current:{},publications:[]}), rollbackPublication: async () => ({}) };
 async function start(enabled) {
   // The factory lazily resolves the same existing authentication boundary.
   const prior = require.cache[authPath];
   require.cache[authPath] = { id:authPath, filename:authPath, loaded:true, exports:{authenticate(req,res,next) {
     if (req.headers.authorization !== 'Bearer isolated-mount-test') return res.status(401).json({error:'test_session_required'});
-    req.user={db:{id:1,is_active:1}}; next();
+    req.user={db:{id:1,is_active:1,role:'admin'}}; next();
   }} };
   let app;
   try { app=createApp(enabled ? {websiteCmsService:service} : {}); }
