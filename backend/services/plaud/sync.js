@@ -50,10 +50,14 @@ class AudioNotReadyError extends Error {
 
 const pad = (n) => String(n).padStart(2, '0');
 
-/** Parse Plaud's timestamps (ISO-ish, no zone) into a Date, or null. */
+/**
+ * Parse Plaud's timestamps (ISO-ish, no zone) into a Date, or null.
+ * A value without a zone is read as UTC, so the result does not depend on the machine's time zone.
+ */
 function parseWhen(value) {
   if (!value) return null;
-  const d = new Date(value);
+  const zoned = typeof value !== 'string' || /(?:Z|[+-]\d{2}:?\d{2})$/i.test(value) || !value.includes('T');
+  const d = new Date(zoned ? value : `${value}Z`);
   return Number.isNaN(d.getTime()) ? null : d;
 }
 
