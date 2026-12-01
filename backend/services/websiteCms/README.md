@@ -150,5 +150,7 @@ active hero: a page whose heroes are all off shows its plain top.
   empty page), so ids of other slots do not change and a removed number is not reused.
 - `GET /entities` rows now carry `hasUnpublishedChanges` (the newest draft is not the published
   revision, or the entity was never published). Page rows also carry `template` and `group`.
-  `group` is `Legal` for the legal template and `Loan programs` for the program template; it is
-  `null` for every other page, because neither the dashboard nor the contract holds the other groups.
+  `group` is one of the first screen's four groups (owner ruling 2026-12-01): `Legal` (legal
+  template), `Loan programs` (program template), `Company` (`/about`, `/careers`,
+  `/know-your-lender`, `/contact`) or `Main pages` (every other page). The rule is `pageGroup` in
+  `service.js`.

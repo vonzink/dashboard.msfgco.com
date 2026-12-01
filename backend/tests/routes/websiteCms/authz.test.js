@@ -126,7 +126,7 @@ describe('injected website CMS HTTP boundary', () => {
     const refused = await post('/entities/page/page-7/heroes', { baseRevisionId: detail.latest.revisionId });
     expect(refused.status).toBe(422); expect((await refused.json()).error).toBe('website_content_invalid');
     const list = (await (await fetch(`${url}/entities`)).json()).entities;
-    expect(list.find(row => row.id === 'page-1')).toMatchObject({ path: '/veterans', template: 'division', group: null, hasUnpublishedChanges: true });
+    expect(list.find(row => row.id === 'page-1')).toMatchObject({ path: '/veterans', template: 'division', group: 'Main pages', hasUnpublishedChanges: true });
     expect(list.find(row => row.id === 'page-5').hasUnpublishedChanges).toBe(false);
   });
   it('refuses the add-hero route to a user without edit rights', async () => {

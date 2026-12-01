@@ -143,10 +143,10 @@ describe('page list for the first screen', () => {
     const ctx = await setup();
     const rows = async () => Object.fromEntries((await ctx.service.listEntities({ actor })).entities.map(row => [row.id, row]));
     let list = await rows();
-    expect(list['page-5']).toMatchObject({ path: '/buy', template: 'product', group: null, hasUnpublishedChanges: false });
+    expect(list['page-5']).toMatchObject({ path: '/buy', template: 'product', group: 'Main pages', hasUnpublishedChanges: false });
     expect(list['page-legal']).toMatchObject({ path: '/terms', template: 'legal', group: 'Legal', hasUnpublishedChanges: false });
     expect(list['page-fha']).toMatchObject({ path: '/loans/fha', template: 'program', group: 'Loan programs', hasUnpublishedChanges: false });
-    expect(list['page-draft']).toMatchObject({ path: '/about', publishedRevisionId: null, hasUnpublishedChanges: true });
+    expect(list['page-draft']).toMatchObject({ path: '/about', group: 'Company', publishedRevisionId: null, hasUnpublishedChanges: true });
     await add(ctx, 'page-fha', actor, false);
     list = await rows();
     expect(list['page-fha'].hasUnpublishedChanges).toBe(true);
