@@ -38,9 +38,9 @@ async function save(service, entity, change, who = actor) {
 }
 const publish = (service, initialId, entity, revisionId, requestId, who = actor) => service.publishSelection({ actor: who, request: { requestId, basePublicationId: initialId, selections: [{ ...entity, revisionId, action: 'replace' }] } });
 
-describe('application provider and Blink addresses (contract 1.2.0)', () => {
+describe('application provider and Blink addresses (contract 1.2.0 and later)', () => {
   it('shares one contract version with the website and accepts a publication without the setting as the website application', () => {
-    expect(require('../../../contracts/website/v1/contract-version.json').contractVersion).toBe('1.2.0');
+    expect(require('../../../contracts/website/v1/contract-version.json').contractVersion).toBe('1.3.0');
     expect(fixture.site.applicationProvider).toBeUndefined();
     expect(() => parseSiteSnapshot(structuredClone(fixture))).not.toThrow();
   });
