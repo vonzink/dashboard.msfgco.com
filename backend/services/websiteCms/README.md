@@ -128,3 +128,29 @@ schema passed9 integration checks with zero skips, including migration reruns,
 kind-colliding IDs, selected site/officer publication, catalog head persistence,
 immutable history and rollback. No production migration or server mounting was
 performed.
+
+## Heroes on pages and the page list (contract 1.3.0, 2026-12-01)
+
+The contract sets how many hero slots a page may have, by template (`validate.cjs`,
+`heroLimitsByTemplate`): home 1 to 5; legal, officer profile, sitemap, officer directory
+and `/contact` none; every other template 0 to 5. The editor adds no limit of its own, and
+`protect()` does not look at hero slots, so a plain page save (`POST /entities/page/:id/revisions`)
+may add or remove slots inside those limits. A refused count answers 422 `website_content_invalid`.
+Removing a hero is a plain page save without that slot. The contract does not require an
+active hero: a page whose heroes are all off shows its plain top.
+
+- `POST /entities/page/:id/heroes` adds one slot and saves a new page draft (never a publication).
+  Exact body `{baseRevisionId, heroId, heroRevisionId}` copies that library revision (picture
+  from the hero library only), or exact `{baseRevisionId}` starts from the page's `title`,
+  `description` and permanent `fallbackImage`; that second form is only for a page with no hero
+  (422 `website_hero_source_invalid`). The new slot is active. It answers `{revisionId, slotId}`.
+  Stale base 409; unknown page or library revision 404; a count the contract refuses 422.
+  Requires `website.edit`.
+- A new slot id is `hero-<n>`, n one above the highest number in use on the page (`hero-0` on an
+  empty page), so ids of other slots do not change and a removed number is not reused.
+- `GET /entities` rows now carry `hasUnpublishedChanges` (the newest draft is not the published
+  revision, or the entity was never published). Page rows also carry `template` and `group`.
+  `group` is one of the first screen's four groups (owner ruling 2026-12-01): `Legal` (legal
+  template), `Loan programs` (program template), `Company` (`/about`, `/careers`,
+  `/know-your-lender`, `/contact`) or `Main pages` (every other page). The rule is `pageGroup` in
+  `service.js`.

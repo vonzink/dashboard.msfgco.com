@@ -108,5 +108,31 @@ describe('injected website CMS HTTP boundary', () => {
     expect(latest.latest.content.heroVariants[0].active).toBe(false);
     expect(latest.publication.generation).toBe(1);
   });
+  it('adds a hero through an exact-body route, from the library or from the page, and lists the page state', async () => {
+    const { url } = await server({ id: 'editor', is_active: true }, true);
+    const post = (path, value) => fetch(url + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(value) });
+    const hero = await (await fetch(`${url}/hero-library/route-hero`)).json();
+    let page = await (await fetch(`${url}/entities/page/page-1`)).json();
+    const library = { baseRevisionId: page.latest.revisionId, heroId: 'route-hero', heroRevisionId: hero.latest.revisionId };
+    expect((await post('/entities/page/page-1/heroes', { ...library, active: true })).status).toBe(400);
+    expect((await post('/entities/page/page-1/heroes', { baseRevisionId: page.latest.revisionId, heroId: 'route-hero' })).status).toBe(400);
+    expect((await post('/entities/page/page-1/heroes', { ...library, actor: 'publisher' })).status).toBe(400);
+    const added = await post('/entities/page/page-1/heroes', library); expect(added.status).toBe(200);
+    expect((await added.json()).slotId).toBe('hero-3');
+    expect((await post('/entities/page/page-1/heroes', library)).status).toBe(409);
+    page = await (await fetch(`${url}/entities/page/page-1`)).json();
+    expect(page.latest.content.heroVariants).toHaveLength(4);
+    const detail = await (await fetch(`${url}/entities/page/page-7`)).json();
+    const refused = await post('/entities/page/page-7/heroes', { baseRevisionId: detail.latest.revisionId });
+    expect(refused.status).toBe(422); expect((await refused.json()).error).toBe('website_content_invalid');
+    const list = (await (await fetch(`${url}/entities`)).json()).entities;
+    expect(list.find(row => row.id === 'page-1')).toMatchObject({ path: '/veterans', template: 'division', group: 'Main pages', hasUnpublishedChanges: true });
+    expect(list.find(row => row.id === 'page-5').hasUnpublishedChanges).toBe(false);
+  });
+  it('refuses the add-hero route to a user without edit rights', async () => {
+    const { url } = await server({ id: 'ungranted', is_active: true, role: 'admin' }, true);
+    const response = await fetch(`${url}/entities/page/page-1/heroes`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ baseRevisionId: 'revision-page-1-1' }) });
+    expect(response.status).toBe(403);
+  });
 
 });
