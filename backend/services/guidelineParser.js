@@ -93,7 +93,7 @@ function detectSections(pages) {
     const header = sectionHeaders[i];
     const nextHeader = sectionHeaders[i + 1] || null;
 
-    let content = '';
+    let content;
 
     if (nextHeader && nextHeader.pageNum === header.pageNum) {
       // Same page — slice between the two match positions

@@ -22,6 +22,8 @@ export default [
         setInterval: "readonly",
         clearInterval: "readonly",
         URL: "readonly",
+        URLSearchParams: "readonly",
+        DOMException: "readonly",
         fetch: "readonly",
         AbortSignal: "readonly",
         structuredClone: "readonly",

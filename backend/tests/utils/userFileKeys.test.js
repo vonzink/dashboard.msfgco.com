@@ -90,7 +90,7 @@ describe('resolveUserKey — traversal and injection', () => {
   it('never produces a key outside the caller own prefix', () => {
     const attempts = rejected.map(([, input]) => input);
     for (const attempt of attempts) {
-      let key = null;
+      let key;
       try {
         key = resolveUserKey(42, attempt);
       } catch {

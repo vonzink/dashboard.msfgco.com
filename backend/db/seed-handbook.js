@@ -219,7 +219,7 @@ function extractSections(text, headings) {
 
   const positions = [];
   for (const heading of headings) {
-    const escaped = heading.replace(/[.*+?^${}()|[\]\\\/]/g, '\\$&');
+    const escaped = heading.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
     const pattern = new RegExp('^\\s*' + escaped.replace(/\s+/g, '\\s+') + '\\s*$', 'mi');
     const match = cleaned.match(pattern);
     if (match) {
