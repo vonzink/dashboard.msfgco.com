@@ -4,6 +4,9 @@ const { authorizeWebsiteAction } = require('./authz');
 const { fail } = require('./errors');
 const { hash, MAX_ASSET_BYTES, MAX_RELEASE_BYTES } = require('./integrity');
 const copy = value => structuredClone(value);
+const CUSTOM_PREFIX = 'custom-';
+const MAX_CREATED_HEROES = 100;
+const MAX_NAME = 80;
 const idPattern = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const exact = (value, keys) => value && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key));
 // eslint-disable-next-line no-control-regex
@@ -56,8 +59,10 @@ function createHeroLibrary({ heroCatalog, transaction, publicationStore, now, ma
     }
     return merged;
   }
+  // A library hero is a catalog hero or one a person created (`custom-` and a server-made id). `get` also needs a saved head.
+  const known = id => ids.has(id) || id.startsWith(CUSTOM_PREFIX);
   function validateContent(id, content, snapshot) {
-    if (!ids.has(id)) fail(404, 'website_hero_not_found');
+    if (!known(id)) fail(404, 'website_hero_not_found');
     if (!exact(content, ['name', 'category', 'hero']) || !text(content.name, 120) || !text(content.category, 60) || content.hero?.id !== id || content.hero?.active !== false) fail(422, 'website_hero_content_invalid');
     const candidate = copy(snapshot);
     const home = candidate.pages.find(page => page.path === '/');
@@ -69,7 +74,7 @@ function createHeroLibrary({ heroCatalog, transaction, publicationStore, now, ma
   }
   function arrays(state) { state.heroRevisions ??= []; state.heroLatest ??= []; }
   function get(state, id) {
-    if (!ids.has(id)) fail(404, 'website_hero_not_found');
+    if (typeof id !== 'string' || !known(id)) fail(404, 'website_hero_not_found');
     const latest = state.heroLatest?.find(row => row.id === id);
     const revision = state.heroRevisions?.find(row => row.id === id && row.revisionId === latest?.revisionId);
     if (!revision) fail(404, 'website_hero_not_found');
@@ -112,7 +117,7 @@ function createHeroLibrary({ heroCatalog, transaction, publicationStore, now, ma
       return transaction(async state => {
         authorizeWebsiteAction(actor, 'read', state.grants);
         return {
-          heroes: (state.heroLatest ?? []).filter(row => ids.has(row.id)).map(row => { const value = get(state, row.id); return { id: row.id, revisionId: value.revisionId, content: copy(value.content) }; }),
+          heroes: (state.heroLatest ?? []).filter(row => known(row.id)).map(row => { const value = get(state, row.id); return { id: row.id, revisionId: value.revisionId, content: copy(value.content) }; }),
           media: catalog.media.filter(set => set.kind === 'hero-video').map(set => ({ kind: 'video', name: set.name })),
           artwork: catalog.media.filter(set => set.kind === 'image').flatMap(set => set.files.filter(file => file.contentType.startsWith('image/')).map(file => ({ path: file.path, label: file.path.split('/').pop().replace(/\.svg$/, '').replace(/^msfg-triangle-/, '').replace(/-/g, ' ') }))),
         };
@@ -135,6 +140,28 @@ function createHeroLibrary({ heroCatalog, transaction, publicationStore, now, ma
         const row = revision(state, id, content, String(actor.id));
         state.audit.push({ action: 'save-hero-revision', heroId: id, revisionId: row.revisionId, actorId: String(actor.id), at: now().toISOString() });
         return { revisionId: row.revisionId };
+      });
+    },
+    /** Creates a library hero (owner ruling 2026-12-01: "I'll build a new custom hero"). The picture comes from the library's own media; nothing is uploaded. The server sets the hero's id and `active:false`. */
+    async createHero({ actor, name, category, hero }) {
+      return transaction(async state => {
+        authorizeWebsiteAction(actor, 'website.edit', state.grants);
+        arrays(state);
+        const title = typeof name === 'string' ? name.trim() : '';
+        if (!text(title, MAX_NAME)) fail(422, 'website_hero_name_invalid');
+        const heroes = state.heroLatest.filter(row => known(row.id)).map(row => get(state, row.id).content);
+        if (typeof category !== 'string' || !heroes.some(item => item.category === category)) fail(422, 'website_hero_category_invalid');
+        if (heroes.some(item => item.name.trim().toLowerCase() === title.toLowerCase())) fail(409, 'website_hero_name_taken');
+        if (state.heroLatest.filter(row => !ids.has(row.id)).length >= MAX_CREATED_HEROES) fail(422, 'website_hero_limit');
+        if (!hero || typeof hero !== 'object' || Array.isArray(hero)) fail(422, 'website_hero_content_invalid');
+        const id = `${CUSTOM_PREFIX}${makeId()}`;
+        if (!idPattern.test(id) || ids.has(id) || state.heroLatest.some(row => row.id === id)) fail(409, 'website_hero_exists');
+        const content = { name: title, category, hero: { ...copy(hero), id, active: false } };
+        const { snapshot } = await publicationStore.readCurrent();
+        validateContent(id, content, snapshot);
+        const row = revision(state, id, content, String(actor.id));
+        state.audit.push({ action: 'create-hero', heroId: id, revisionId: row.revisionId, actorId: String(actor.id), at: now().toISOString() });
+        return { id, revisionId: row.revisionId };
       });
     },
     async assignHero({ actor, id, baseRevisionId, slotId, heroId, heroRevisionId, active }) {

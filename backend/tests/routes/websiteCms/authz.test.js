@@ -135,5 +135,30 @@ describe('injected website CMS HTTP boundary', () => {
     const response = await fetch(`${url}/entities/page/page-1/heroes`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ baseRevisionId: 'revision-page-1-1', heroId: 'route-hero', heroRevisionId: 'hero-revision-1' }) });
     expect(response.status).toBe(403);
   });
-
+  it('creates a library hero through an exact-body route and answers each refusal with its code', async () => {
+    const { url, snapshot } = await server({ id: 'editor', is_active: true }, true);
+    const post = (path, value) => fetch(url + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(value) });
+    const hero = { ...snapshot.pages[0].heroVariants[0], headline: 'Made on the route' };
+    const body = { name: 'Route made', category: 'Seasonal', hero };
+    for (const bad of [{ ...body, actor: { id: 'publisher' } }, { ...body, id: 'route-hero' }, { name: 'x', category: 'Seasonal' }, []]) {
+      const refused = await post('/hero-library', bad);
+      expect(refused.status).toBe(400); expect((await refused.json()).error).toBe('website_hero_create_invalid');
+    }
+    expect((await post('/hero-library', 'null')).status).toBe(400);
+    const made = await post('/hero-library', body); expect(made.status).toBe(200);
+    const { id, revisionId } = await made.json(); expect(id).toMatch(/^custom-/);
+    const list = await (await fetch(`${url}/hero-library`)).json();
+    expect(list.heroes.map(item => item.id)).toEqual(['route-hero', id]);
+    expect(list.heroes[1].content.hero).toMatchObject({ id, active: false, headline: 'Made on the route' });
+    const detail = await (await fetch(`${url}/hero-library/${id}`)).json(); expect(detail.latest.revisionId).toBe(revisionId);
+    const taken = await post('/hero-library', { ...body, name: 'route MADE' }); expect(taken.status).toBe(409); expect((await taken.json()).error).toBe('website_hero_name_taken');
+    const theme = await post('/hero-library', { ...body, name: 'Other', category: 'Nope' }); expect(theme.status).toBe(422); expect((await theme.json()).error).toBe('website_hero_category_invalid');
+    const media = await post('/hero-library', { ...body, name: 'Other', hero: { ...hero, media: { kind: 'video', name: 'missing' } } }); expect(media.status).toBe(422); expect((await media.json()).error).toBe('website_hero_content_invalid');
+  });
+  it.each([[undefined, 401], [{ id: 'ungranted', is_active: true, role: 'admin' }, 403], [{ id: 'publisher', is_active: false }, 403]])('refuses the create-hero route to %j', async (actor, status) => {
+    const { url, snapshot } = await server(actor, true);
+    const response = await fetch(`${url}/hero-library`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'No', category: 'Seasonal', hero: snapshot.pages[0].heroVariants[0] }) });
+    expect(response.status).toBe(status);
+    expect((await (await fetch(`${url}/hero-library`)).status)).toBe(status);
+  });
 });

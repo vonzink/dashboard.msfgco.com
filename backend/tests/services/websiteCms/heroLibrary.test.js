@@ -168,3 +168,113 @@ describe('private saved hero library', () => {
     expect(await adapters.publicationStore.readPointer()).toEqual(initial.pointer);
   });
 });
+
+describe('creating a library hero', () => {
+  const fresh = (extra = {}) => ({ headline: 'Fresh start', description: 'A new design', desktopAlign: 'left', mobileAlign: 'center', overlayOpacity: 0.4, media: { kind: 'video', name: 'unused-video' }, ...extra });
+  const create = (service, input = {}, who = actor) => service.createHero({ actor: who, name: 'Spring sale', category: 'Seasonal', hero: fresh(), ...input });
+  it('creates a blank hero with a server-made id and lists it with the catalog hero', async () => {
+    const { service } = await initialized();
+    const { id, revisionId } = await create(service, { name: '  Spring sale  ' });
+    expect(id).toMatch(/^custom-/); expect(id).not.toBe('library-one');
+    const list = await service.listHeroes({ actor });
+    expect(list.heroes.map(item => item.id)).toEqual(['library-one', id]);
+    const made = list.heroes[1];
+    expect(made.revisionId).toBe(revisionId);
+    expect(made.content).toEqual({ name: 'Spring sale', category: 'Seasonal', hero: { ...fresh(), id, active: false } });
+    expect((await service.getHero({ actor, id })).revisions).toHaveLength(1);
+  });
+  it('copies a library hero: a given id and active flag are replaced by the server', async () => {
+    const { service } = await initialized();
+    const source = await service.getHero({ actor, id: 'library-one' });
+    const hero = { ...structuredClone(source.latest.content.hero), headline: 'Copy with a new headline', active: true };
+    const { id } = await create(service, { name: 'Winter copy', hero });
+    const made = await service.getHero({ actor, id });
+    expect(made.latest.content.hero).toEqual({ ...hero, id, active: false });
+    expect((await service.getHero({ actor, id: 'library-one' })).latest).toEqual(source.latest);
+  });
+  it('makes a different id for each hero', async () => {
+    const { service } = await initialized();
+    const one = await create(service, { name: 'One' }); const two = await create(service, { name: 'Two' });
+    expect(one.id).not.toBe(two.id);
+  });
+  it.each([
+    ['empty name', { name: '   ' }, 422, 'website_hero_name_invalid'],
+    ['name over 80 characters', { name: 'x'.repeat(81) }, 422, 'website_hero_name_invalid'],
+    ['name with a control character', { name: 'Bad\u0007name' }, 422, 'website_hero_name_invalid'],
+    ['name that is not text', { name: 5 }, 422, 'website_hero_name_invalid'],
+    ['duplicate name, other case', { name: 'WINTER SAMPLE' }, 409, 'website_hero_name_taken'],
+    ['unknown theme', { category: 'Brand new theme' }, 422, 'website_hero_category_invalid'],
+    ['theme that is not text', { category: 7 }, 422, 'website_hero_category_invalid'],
+    ['media not in the library', { hero: fresh({ media: { kind: 'video', name: 'made-up-video' } }) }, 422, 'website_hero_content_invalid'],
+    ['artwork not in the library', { hero: fresh({ artworkAsset: '/brand/not-declared.svg' }) }, 422, 'website_hero_content_invalid'],
+    ['private field', { hero: fresh({ privateNotes: 'x' }) }, 422, 'website_hero_content_invalid'],
+    ['bad link', { hero: fresh({ primary: { label: 'Go', href: 'javascript:alert(1)' } }) }, 422, 'website_hero_content_invalid'],
+    ['hero that is not an object', { hero: 'text' }, 422, 'website_hero_content_invalid'],
+  ])('refuses %s', async (label, input, status, code) => {
+    const { service } = await initialized();
+    await expect(create(service, input)).rejects.toMatchObject({ status, code });
+    expect((await service.listHeroes({ actor })).heroes).toHaveLength(1);
+  });
+  it('refuses a name that is already taken by a created hero', async () => {
+    const { service } = await initialized();
+    await create(service);
+    await expect(create(service, { name: 'spring SALE' })).rejects.toMatchObject({ status: 409, code: 'website_hero_name_taken' });
+  });
+  it('refuses a user without edit rights and a missing user', async () => {
+    const { service } = await initialized();
+    await expect(create(service, {}, { id: 'officer', is_active: true })).rejects.toMatchObject({ status: 403 });
+    await expect(create(service, {}, null)).rejects.toMatchObject({ status: 401 });
+    await expect(create(service, {}, { id: 'ungranted', is_active: true, role: 'admin' })).rejects.toMatchObject({ status: 403 });
+    expect((await service.listHeroes({ actor })).heroes).toHaveLength(1);
+  });
+  it('lets an editor create but audits who did it', async () => {
+    const { service } = await initialized();
+    const { id, revisionId } = await create(service, {}, editor);
+    expect((await service.getHero({ actor, id })).revisions[0]).toMatchObject({ revisionId, createdBy: 'editor' });
+  });
+  it('limits the number of created heroes', async () => {
+    const { service } = await initialized();
+    for (let i = 0; i < 100; i++) await create(service, { name: `Design ${i}` });
+    await expect(create(service, { name: 'One too many' })).rejects.toMatchObject({ status: 422, code: 'website_hero_limit' });
+  }, 120000);
+  it('can be edited, and the edit keeps the id', async () => {
+    const { service } = await initialized();
+    const { id, revisionId } = await create(service);
+    const content = structuredClone((await service.getHero({ actor, id })).latest.content); content.hero.headline = 'Edited';
+    const saved = await service.saveHeroRevision({ actor, id, baseRevisionId: revisionId, content });
+    const detail = await service.getHero({ actor, id });
+    expect(detail.latest).toEqual({ revisionId: saved.revisionId, content }); expect(detail.revisions).toHaveLength(2);
+    content.hero.media = { kind: 'video', name: 'made-up-video' };
+    await expect(service.saveHeroRevision({ actor, id, baseRevisionId: saved.revisionId, content })).rejects.toMatchObject({ status: 422 });
+  });
+  it('can be assigned to a page, added to a page and published with its media', async () => {
+    const { service, adapters, initial } = await initialized();
+    const { id, revisionId } = await create(service);
+    const page = await service.getEntity({ actor, kind: 'page', id: 'page-0' });
+    const slot = page.latest.content.heroVariants[0].id;
+    const assigned = await service.assignHero({ actor, id: 'page-0', baseRevisionId: page.latest.revisionId, slotId: slot, heroId: id, heroRevisionId: revisionId, active: true });
+    expect((await service.getEntity({ actor, kind: 'page', id: 'page-0' })).latest.content.heroVariants[0]).toEqual({ ...fresh(), id: slot, active: true });
+    const other = await service.getEntity({ actor, kind: 'page', id: 'page-1' });
+    const before = other.latest.content.heroVariants.length;
+    const added = await service.addHero({ actor, id: 'page-1', baseRevisionId: other.latest.revisionId, heroId: id, heroRevisionId: revisionId });
+    expect((await service.getEntity({ actor, kind: 'page', id: 'page-1' })).latest.content.heroVariants).toHaveLength(before + 1);
+    expect(added.slotId).toBeTruthy();
+    await service.publishSelection({ actor, request: request(initial, assigned.revisionId) });
+    const published = await adapters.publicationStore.readCurrent();
+    expect(published.snapshot.pages[0].heroVariants[0].headline).toBe('Fresh start');
+    expect(published.snapshot.media.some(set => set.name === 'unused-video')).toBe(true);
+    expect(published.snapshot.media.some(set => set.name === 'library-video')).toBe(false);
+    expect(published.assets['/heroes/unused-video/poster.jpg'].toString()).toBe('synthetic library /heroes/unused-video/poster.jpg');
+    expect(JSON.stringify(published.snapshot)).not.toMatch(/Spring sale|custom-|createdBy/);
+  });
+  it('survives a restart: initializeHeroLibrary keeps it and adds nothing', async () => {
+    const { service, config, heroCatalog } = await initialized();
+    const { id, revisionId } = await create(service);
+    const reopened = createWebsiteCmsService({ ...await createLocalCmsAdapters(config), heroCatalog });
+    expect(await reopened.initializeHeroLibrary()).toEqual({ initialized: 0 });
+    const list = await reopened.listHeroes({ actor });
+    expect(list.heroes.map(item => item.id)).toEqual(['library-one', id]);
+    expect((await reopened.getHero({ actor, id })).latest.revisionId).toBe(revisionId);
+    await expect(create(reopened, { name: 'Spring sale' })).rejects.toMatchObject({ status: 409 });
+  });
+});

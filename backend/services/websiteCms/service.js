@@ -63,6 +63,7 @@ function createWebsiteCmsService({ repository, publicationStore, heroCatalog, co
     initializeContentCatalog: contentLibrary.initializeContentCatalog,
     listHeroes: library.listHeroes,
     getHero: library.getHero,
+    createHero: library.createHero,
     saveHeroRevision: library.saveHeroRevision,
     assignHero: library.assignHero,
     addHero: library.addHero,
