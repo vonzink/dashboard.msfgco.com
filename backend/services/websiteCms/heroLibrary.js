@@ -165,10 +165,9 @@ function createHeroLibrary({ heroCatalog, transaction, publicationStore, now, ma
         return { revisionId };
       });
     },
-    /** Adds one hero slot. With `heroId` and `heroRevisionId` it copies that library revision; without them, and only on a page with no hero, it starts from the page's heading, introduction and permanent picture (owner ruling 3). The contract sets the limits per template. */
+    /** Adds one hero slot: a copy of the library revision `heroId` and `heroRevisionId` name (owner ruling 6: a page only selects library heroes). The contract sets the limits per template. */
     async addHero({ actor, id, baseRevisionId, heroId, heroRevisionId }) {
-      const fromLibrary = heroId !== undefined || heroRevisionId !== undefined;
-      if (![id, baseRevisionId, ...(fromLibrary ? [heroId, heroRevisionId] : [])].every(value => typeof value === 'string' && idPattern.test(value))) fail(400, 'website_hero_assignment_invalid');
+      if (![id, baseRevisionId, heroId, heroRevisionId].every(value => typeof value === 'string' && idPattern.test(value))) fail(400, 'website_hero_assignment_invalid');
       return transaction(async state => {
         authorizeWebsiteAction(actor, 'website.edit', state.grants);
         const latest = state.latest.find(row => (row.kind ?? 'page') === 'page' && row.id === id);
@@ -181,17 +180,10 @@ function createHeroLibrary({ heroCatalog, transaction, publicationStore, now, ma
         const used = content.heroVariants.map(hero => /^hero-(\d{1,6})$/.exec(hero.id)).filter(Boolean).map(match => Number(match[1]));
         const slotId = `hero-${used.length ? Math.max(...used) + 1 : 0}`;
         if (content.heroVariants.some(hero => hero.id === slotId)) fail(422, 'website_content_invalid');
-        let hero;
-        if (fromLibrary) {
-          get(state, heroId);
-          const source = state.heroRevisions.find(row => row.id === heroId && row.revisionId === heroRevisionId);
-          if (!source) fail(404, 'website_hero_revision_not_found');
-          hero = { ...copy(source.content.hero), id: slotId, active: true };
-        } else {
-          if (content.heroVariants.length) fail(422, 'website_hero_source_invalid');
-          hero = { id: slotId, active: true, headline: content.title, description: content.description, desktopAlign: 'left', mobileAlign: 'center', overlayOpacity: 0.5, media: copy(content.fallbackImage) };
-        }
-        content.heroVariants.push(hero);
+        get(state, heroId);
+        const source = state.heroRevisions.find(row => row.id === heroId && row.revisionId === heroRevisionId);
+        if (!source) fail(404, 'website_hero_revision_not_found');
+        content.heroVariants.push({ ...copy(source.content.hero), id: slotId, active: true });
         const { snapshot } = await publicationStore.readCurrent();
         const candidate = copy(snapshot);
         if (candidate.pages.some(page => page.id === id)) candidate.pages = candidate.pages.map(page => page.id === id ? content : page);
@@ -200,7 +192,7 @@ function createHeroLibrary({ heroCatalog, transaction, publicationStore, now, ma
         const revisionId = `revision-${makeId()}`;
         state.revisions.push({ revisionId, entity: { kind: 'page', id }, content, createdAt: now().toISOString(), createdBy: String(actor.id) });
         latest.revisionId = revisionId;
-        state.audit.push({ action: 'add-hero', ...(fromLibrary ? { heroId, heroRevisionId } : {}), pageId: id, slotId, revisionId, actorId: String(actor.id), at: now().toISOString() });
+        state.audit.push({ action: 'add-hero', heroId, heroRevisionId, pageId: id, slotId, revisionId, actorId: String(actor.id), at: now().toISOString() });
         return { revisionId, slotId };
       });
     },

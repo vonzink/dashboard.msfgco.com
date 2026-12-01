@@ -36,9 +36,9 @@ async function setup() {
 }
 const page = (service, id) => service.getEntity({ actor, kind: 'page', id });
 const slots = detail => detail.latest.content.heroVariants.map(hero => hero.id);
-async function add(ctx, id, who = actor, library = true) {
+async function add(ctx, id, who = actor) {
   const detail = await page(ctx.service, id);
-  return ctx.service.addHero({ actor: who, id, baseRevisionId: detail.latest.revisionId, ...(library ? { heroId: 'lib-hero', heroRevisionId: ctx.libraryRevisionId } : {}) });
+  return ctx.service.addHero({ actor: who, id, baseRevisionId: detail.latest.revisionId, heroId: 'lib-hero', heroRevisionId: ctx.libraryRevisionId });
 }
 async function save(service, id, change) {
   const detail = await page(service, id); const content = structuredClone(detail.latest.content); change(content);
@@ -72,7 +72,6 @@ describe('hero slots on a page (contract 1.3.0)', () => {
     const ctx = await setup();
     await expect(add(ctx, 'page-legal')).rejects.toMatchObject({ status: 422, code: 'website_content_invalid' });
     await expect(add(ctx, 'page-7')).rejects.toMatchObject({ status: 422, code: 'website_content_invalid' });
-    await expect(add(ctx, 'page-7', actor, false)).rejects.toMatchObject({ status: 422, code: 'website_content_invalid' });
     await expect(save(ctx.service, 'page-legal', content => { content.heroVariants.push({ ...structuredClone(ctx.snapshot.pages[0].heroVariants[0]), id: 'hero-0' }); })).rejects.toMatchObject({ status: 422 });
     await expect(save(ctx.service, 'page-5', content => { content.template = 'standard'; })).rejects.toMatchObject({ status: 422, code: 'website_protected_content' });
     await expect(save(ctx.service, 'page-5', content => { content.path = '/other'; })).rejects.toMatchObject({ status: 422, code: 'website_protected_content' });
@@ -94,19 +93,18 @@ describe('hero slots on a page (contract 1.3.0)', () => {
     expect(slots(await page(ctx.service, 'page-1'))).toEqual(['hero-1', 'hero-2', 'hero-3']);
     expect((await add(ctx, 'page-1')).slotId).toBe('hero-4');
   });
-  it('adds the first hero from the page heading, introduction and permanent picture, and only the first', async () => {
+  it('has no first-hero form: a hero always comes from a library revision', async () => {
     const ctx = await setup();
-    const before = await page(ctx.service, 'page-fha');
-    const saved = await add(ctx, 'page-fha', actor, false);
+    const base = (await page(ctx.service, 'page-fha')).latest.revisionId;
+    await expect(ctx.service.addHero({ actor, id: 'page-fha', baseRevisionId: base })).rejects.toMatchObject({ status: 400, code: 'website_hero_assignment_invalid' });
+    expect(slots(await page(ctx.service, 'page-fha'))).toEqual([]);
+    const saved = await add(ctx, 'page-fha');
     expect(saved.slotId).toBe('hero-0');
-    const hero = (await page(ctx.service, 'page-fha')).latest.content.heroVariants[0];
-    expect(hero).toMatchObject({ id: 'hero-0', active: true, headline: before.latest.content.title, description: before.latest.content.description, media: before.latest.content.fallbackImage });
-    await expect(add(ctx, 'page-fha', actor, false)).rejects.toMatchObject({ status: 422, code: 'website_hero_source_invalid' });
-    await expect(add(ctx, 'page-1', actor, false)).rejects.toMatchObject({ status: 422, code: 'website_hero_source_invalid' });
+    expect((await page(ctx.service, 'page-fha')).latest.content.heroVariants[0]).toMatchObject({ id: 'hero-0', active: true, headline: 'Library headline' });
   });
   it('adds a first hero to a page that exists only as a draft, and publishes it as one selection', async () => {
     const ctx = await setup();
-    await add(ctx, 'page-draft', actor, false);
+    await add(ctx, 'page-draft');
     const latest = (await page(ctx.service, 'page-draft')).latest;
     const pointer = await ctx.adapters.publicationStore.readPointer();
     await ctx.service.publishSelection({ actor, request: { requestId: 'publish-draft-page', basePublicationId: pointer.publicationId, selections: [{ kind: 'page', id: 'page-draft', revisionId: latest.revisionId, action: 'replace' }] } });
@@ -118,7 +116,7 @@ describe('hero slots on a page (contract 1.3.0)', () => {
     await add(ctx, 'page-1');
     await expect(ctx.service.addHero({ actor, id: 'page-1', baseRevisionId: stale, heroId: 'lib-hero', heroRevisionId: ctx.libraryRevisionId })).rejects.toMatchObject({ status: 409, code: 'website_revision_conflict' });
     const base = (await page(ctx.service, 'page-1')).latest.revisionId;
-    await expect(ctx.service.addHero({ actor, id: 'no-such-page', baseRevisionId: base })).rejects.toMatchObject({ status: 404 });
+    await expect(ctx.service.addHero({ actor, id: 'no-such-page', baseRevisionId: base, heroId: 'lib-hero', heroRevisionId: ctx.libraryRevisionId })).rejects.toMatchObject({ status: 404 });
     await expect(ctx.service.addHero({ actor, id: 'page-1', baseRevisionId: base, heroId: 'lib-hero', heroRevisionId: 'hero-revision-none' })).rejects.toMatchObject({ status: 404, code: 'website_hero_revision_not_found' });
     await expect(ctx.service.addHero({ actor, id: 'page-1', baseRevisionId: base, heroId: 'no-hero', heroRevisionId: ctx.libraryRevisionId })).rejects.toMatchObject({ status: 404 });
     await expect(ctx.service.addHero({ actor, id: 'page-1', baseRevisionId: base, heroId: 'lib-hero' })).rejects.toMatchObject({ status: 400 });

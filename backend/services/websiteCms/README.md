@@ -141,9 +141,8 @@ active hero: a page whose heroes are all off shows its plain top.
 
 - `POST /entities/page/:id/heroes` adds one slot and saves a new page draft (never a publication).
   Exact body `{baseRevisionId, heroId, heroRevisionId}` copies that library revision (picture
-  from the hero library only), or exact `{baseRevisionId}` starts from the page's `title`,
-  `description` and permanent `fallbackImage`; that second form is only for a page with no hero
-  (422 `website_hero_source_invalid`). The new slot is active. It answers `{revisionId, slotId}`.
+  from the hero library only; a page only selects library heroes, owner ruling 2026-12-01).
+  Any other body is 400. The new slot is active. It answers `{revisionId, slotId}`.
   Stale base 409; unknown page or library revision 404; a count the contract refuses 422.
   Requires `website.edit`.
 - A new slot id is `hero-<n>`, n one above the highest number in use on the page (`hero-0` on an
