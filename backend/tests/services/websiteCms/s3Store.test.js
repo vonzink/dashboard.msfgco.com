@@ -99,6 +99,21 @@ describe('S3 publication store', () => {
     await expect(publicationStore.writeCandidate(initial)).rejects.toMatchObject({ status: 409, code: 'website_immutable_object_conflict' });
   });
 
+  it('accepts identical objects that another tool uploaded without sha256 metadata, and refuses different ones', async () => {
+    // The first staging release was uploaded with `aws s3 sync`: its objects carry no metadata. Every publish from the
+    // editor then answered 409 website_immutable_object_conflict (production, 2026-12-01).
+    const s3 = fakeS3(); const { publicationStore } = createS3PublicationStore({ client: s3, bucket: 'test-bucket' });
+    const initial = seed();
+    for (const [path, bytes] of Object.entries(initial.assets)) s3.objects.set(path.slice(1), { bytes, etag: '"foreign"', metadata: {} });
+    const puts = () => s3.calls.filter(call => call.name === 'PutObjectCommand').map(call => call.key);
+    await publicationStore.writeCandidate(initial);
+    expect(puts().some(key => Object.keys(initial.assets).includes(`/${key}`))).toBe(false);
+    const path = Object.keys(initial.assets)[0]; const other = Buffer.from(initial.assets[path]); other[0] ^= 1;
+    s3.objects.set(path.slice(1), { bytes: other, etag: '"foreign-2"', metadata: {} });
+    await expect(publicationStore.writeCandidate(initial)).rejects.toMatchObject({ status: 409, code: 'website_immutable_object_conflict' });
+    s3.objects.set(path.slice(1), { bytes: Buffer.concat([initial.assets[path], Buffer.from('x')]), etag: '"foreign-3"', metadata: undefined });
+    await expect(publicationStore.writeCandidate(initial)).rejects.toMatchObject({ status: 409, code: 'website_immutable_object_conflict' });
+  });
   it('activates only from the expected generation', async () => {
     const s3 = fakeS3(); const { publicationStore } = createS3PublicationStore({ client: s3, bucket: 'test-bucket' });
     const initial = seed(); await publicationStore.seedRelease(initial);
