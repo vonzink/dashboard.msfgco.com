@@ -1,3 +1,4 @@
+/* global __dirname, process, URL, console */
 // Local preview of the website editor. No login, no database, no AWS: every API answer
 // comes from the contract fixture, held in memory, and is lost when the process stops.
 //   node tests/frontend/websiteCmsPreview.cjs        (from backend/; then open the URL it prints)
