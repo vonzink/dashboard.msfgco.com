@@ -63,6 +63,12 @@ function createS3PublicationStore({ client, bucket } = {}) {
     try {
       const head = await client.send(new HeadObjectCommand({ Bucket: bucket, Key: key }));
       if (head.Metadata?.sha256 === digest && Number(head.ContentLength) === bytes.length) return;
+      // An object another tool uploaded (the website's release builder uses `aws s3 sync`) has no sha256
+      // metadata. Compare its bytes: identical content is the same immutable object, not a conflict.
+      if (!head.Metadata?.sha256 && Number(head.ContentLength) === bytes.length) {
+        const { bytes: existing } = await getObject(key, bytes.length);
+        if (hash(existing) === digest) return;
+      }
       fail(409, 'website_immutable_object_conflict');
     } catch (error) { if (error.status || !isMissing(error)) throw error; }
     try { await putObject(key, bytes, contentType, { IfNoneMatch: '*' }); }

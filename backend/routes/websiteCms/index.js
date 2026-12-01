@@ -7,7 +7,9 @@ function createWebsiteCmsRouter({ service, authenticate, describeUsers }) {
   router.use((req, res, next) => { res.set('Cache-Control', 'private, no-store'); next(); });
   router.use(authenticate);
   router.use(express.json({ limit: '256kb', strict: true }));
-  const run = operation => async (req, res, next) => { try { res.json(await operation(req)); } catch (error) { next(error); } };
+  // A refused request is logged with its code: the access log has only the status, and one status covers several causes.
+  const refused = (req, error) => { if (error?.status && error?.code) req.log?.warn({ status: error.status, code: error.code }, 'website cms request refused'); };
+  const run = operation => async (req, res, next) => { try { res.json(await operation(req)); } catch (error) { refused(req, error); next(error); } };
   const actor = req => req.user?.db;
   const exactBody = (body, keys) => body && typeof body === 'object' && !Array.isArray(body) && Object.keys(body).length === keys.length && keys.every(key => Object.hasOwn(body, key));
   router.get('/hero-library', run(req => service.listHeroes({ actor: actor(req) })));
