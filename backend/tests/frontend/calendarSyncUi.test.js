@@ -659,7 +659,8 @@ describe('calendar sync health and privacy labels', () => {
         provider: 'outlook',
         sync_enabled: 1,
         sync_status: 'connected',
-        last_sync_at: '2026-06-05T14:00:00.000Z',
+        // Relative to now: a connection whose last sync is over 7 days old renders as "stale", not "connected".
+        last_sync_at: new Date(Date.now() - 60 * 60 * 1000).toISOString(),
       },
       {
         user_id: 14,
@@ -810,6 +811,8 @@ describe('calendar side panels', () => {
     const { CalendarState, CalendarPanels } = loadCalendarPanels();
     const state = CalendarState.createState();
     state.me = { id: 10 };
+    // The visible range follows viewDate (default: today), so the month of the entries is set here.
+    state.viewDate = new Date(2026, 5, 1);
     state.drawerDate = '2026-06-12';
     state.selectedBulkEntryIds = new Set([501]);
     state.entries = [
