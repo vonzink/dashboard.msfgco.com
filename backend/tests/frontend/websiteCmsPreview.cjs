@@ -85,7 +85,8 @@ http.createServer((req, res) => {
   if (url.pathname.startsWith('/media/') || url.pathname.startsWith('/heroes/')) { res.writeHead(200, { 'Content-Type': 'image/svg+xml' }); return res.end(picture(url.pathname)); }
   const api = url.pathname.replace(/^\/api\/website-cms/, '');
   if (api === url.pathname) { res.writeHead(404); return res.end(); }
-  if (api === '/hero-library') return json({ heroes: clone(library), media: [], artwork: [] });
+  // The background list: the distinct media the library heroes use (the real server lists its catalog's).
+  if (api === '/hero-library' && req.method === 'GET') return json({ heroes: clone(library), media: [...new Map(library.map(item => [JSON.stringify(item.content.hero.media), item.content.hero.media])).values()].map(clone), artwork: [] });
   const libraryOne = /^\/hero-library\/([^/]+)$/.exec(api);
   if (libraryOne) {
     const design = library.find(item => item.id === decodeURIComponent(libraryOne[1]));
@@ -101,6 +102,17 @@ http.createServer((req, res) => {
       entry.published = clone(entry.revisions.find(revision => revision.revisionId === selection.revisionId));
       publication = { publicationId: `pub-preview-${publication.generation + 1}`, generation: publication.generation + 1 };
       return json(publication);
+    }
+    // Creates a library hero in memory, with the checks the server makes (name, theme, headline).
+    if (api === '/hero-library' && req.method === 'POST') {
+      const name = typeof data.name === 'string' ? data.name.trim() : '';
+      if (!name || name.length > 80) return json({ error: 'website_hero_name_invalid' }, 422);
+      if (library.some(item => item.content.name.toLowerCase() === name.toLowerCase())) return json({ error: 'website_hero_name_taken' }, 409);
+      if (!library.some(item => item.content.category === data.category)) return json({ error: 'website_hero_category_invalid' }, 422);
+      if (!data.hero?.headline || !data.hero?.description) return json({ error: 'website_hero_content_invalid' }, 422);
+      const id = `lib-custom-${++counter}`;
+      library.push({ id, revisionId: `${id}-r1`, content: { name, category: data.category, hero: { ...clone(data.hero), id, active: false } } });
+      return json({ id, revisionId: `${id}-r1` });
     }
     const hero = /^\/entities\/page\/([^/]+)\/(hero-assignments|heroes)$/.exec(api);
     if (hero && req.method === 'POST') {

@@ -82,6 +82,41 @@ explicit initialization. MySQL requires additive rerunnable migrations097 **and0
 The website runtime still has no authoritative editorial database. Existing
 production composition remains disabled until its adapters are explicitly supplied.
 
+## New library heroes (D4, 2026-12-01)
+
+A page only selects library heroes (owner ruling 6), so the library can now make a new one. The
+screen calls it "New hero".
+
+- `POST /hero-library`: exact body `{name, category, hero}`. `hero` is the public-contract hero
+  (headline, description, alignments, overlay, `media`, optional buttons and `artworkAsset`). The
+  screen builds it from a copied library hero or from a blank start; the server does not care which.
+  The answer is `{id, revisionId}`.
+- Admin only, like every route here; the service needs `website.edit` (the same as `saveHeroRevision`).
+  An audit entry `create-hero` records who made it.
+- The server makes the id: `custom-<uuid>`. It replaces any `hero.id` in the body and sets `active:false`.
+  A catalog id never starts with `custom-` in practice; the service refuses an id that is already used.
+- The content passes `validateContent`, the same check as `saveHeroRevision`. The background and the
+  artwork must be media the library already has (catalog media sets and artwork). There is no upload.
+- Errors: 400 `website_hero_create_invalid` (body is not exactly the three keys); 422
+  `website_hero_name_invalid` (name is trimmed, 1 to 80 characters, no control characters);
+  409 `website_hero_name_taken` (case-insensitive, among all library heroes); 422
+  `website_hero_category_invalid` (the theme must be one a library hero has now); 422
+  `website_hero_content_invalid` (the hero fails the contract or names media the library lacks);
+  422 `website_hero_limit` (at most 100 created heroes, apart from the catalog's own); 409
+  `website_hero_exists` (id collision); 401/403 as for the other routes.
+- A created hero is a normal library hero: it is in `GET /hero-library`, `saveHeroRevision` edits it,
+  `assignHero` and `addHero` copy it to a page, and a publication carries its media like a catalog
+  hero's. Its name and theme never reach the public site.
+- Storage: the same `heroRevisions` and `heroLatest` state as a catalog hero, so no migration.
+  The local store keeps them in `editorial.json`; MySQL keeps them in `website_cms_hero_revisions`
+  and `website_cms_hero_latest` (`hero_id` is `VARCHAR(128)`, a created id is 43 characters). The
+  MySQL repository already accepts new `heroLatest` rows and refuses only a removed one.
+- `initializeHeroLibrary()` adds missing catalog ids only. It does not look at, change or drop other
+  heroes, so a created hero survives a restart and a re-run. `listHeroes` shows catalog ids and
+  `custom-` ids; a catalog id that is later removed from the bundle is still hidden.
+- Not built: deleting or archiving a library hero. Renaming through `saveHeroRevision` does not check
+  that the new name is unique.
+
 ## Structured content editing (local integration, 2026-11-22)
 
 This checkpoint supersedes the pages-only API restriction above. The service now

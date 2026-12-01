@@ -16,7 +16,7 @@ const clone = value => JSON.parse(JSON.stringify(value));
   const home=clone(fixture.pages.find(p=>p.path==='/'));home.id='shared-id';home.heroVariants=home.heroVariants.slice(0,2);
   const libraryHero=(id,headline)=>({id,active:false,headline,description:`${headline} text`,desktopAlign:'left',mobileAlign:'center',overlayOpacity:0.4,media:{kind:'image',desktopAsset:'/media/synthetic/image.jpg',mobileAsset:'/media/synthetic/image.jpg'}});
   const library=['a','b','c'].map(n=>({id:`lib-${n}`,revisionId:`lib-${n}-r1`,content:{name:`Library ${n.toUpperCase()}`,category:n==='c'?'Seasonal':'Everyday',hero:libraryHero(`lib-${n}`,`Headline ${n.toUpperCase()}`)}}));
-  const calls=[];
+  const calls=[];const heroCreates=[];
   home.sections.push({type:'intro',id:'rich',heading:'Rich content',body:[{type:'paragraph',content:[{type:'text',text:'Plain '},{type:'strong',text:'Bold'},{type:'emphasis',text:'Emphasis'},{type:'link',text:'Link',href:'/contact'}]},{type:'list',ordered:true,items:[[{type:'text',text:'First item'}]]}]});
   const officer={...clone(fixture.officers[0]),id:'shared-id',name:'Review Officer'};
   const make=(kind,id,content,published=true)=>({entity:{kind,id},latest:{revisionId:`${kind}-original`,content:clone(content)},published:published?{revisionId:`${kind}-original`,content:clone(content)}:null,revisions:[{revisionId:`${kind}-original`,content:clone(content)}]});
@@ -26,7 +26,8 @@ const clone = value => JSON.parse(JSON.stringify(value));
    const request=route.request(),url=new URL(request.url()),json=data=>route.fulfill({json:data});
    if(url.pathname==='/website-cms.html')return route.fulfill({contentType:'text/html',body:readFileSync(resolve(root,'website-cms.html'),'utf8').replace(/<script data-dashboard-auth\b[^>]*><\/script>/g,'').replace('name="website-cms-csrf" content=""','name="website-cms-csrf" content="synthetic"')});
    if(url.pathname.startsWith('/js/')||url.pathname.startsWith('/css/'))return route.fulfill({contentType:url.pathname.endsWith('.css')?'text/css':'application/javascript',body:readFileSync(resolve(root,`.${url.pathname}`),'utf8')});
-   if(url.pathname==='/api/website-cms/hero-library')return json({heroes:clone(library),media:[],artwork:[]});
+   if(url.pathname==='/api/website-cms/hero-library'&&request.method()==='POST'){const body=request.postDataJSON();heroCreates.push(body);assert.deepEqual(Object.keys(body),['name','category','hero']);const id=`custom-${heroCreates.length}`;library.push({id,revisionId:`${id}-r1`,content:{name:body.name,category:body.category,hero:{...clone(body.hero),id,active:false}}});return json({id,revisionId:`${id}-r1`});}
+   if(url.pathname==='/api/website-cms/hero-library')return json({heroes:clone(library),media:[libraryHero('x','x').media,{kind:'video',name:'synthetic-v1'}],artwork:[]});
    const libOne=/^\/api\/website-cms\/hero-library\/([^/]+)$/.exec(url.pathname);
    if(libOne){const d=library.find(h=>h.id===libOne[1]);return json({id:d.id,latest:{revisionId:d.revisionId,content:clone(d.content)},revisions:[{revisionId:d.revisionId,content:clone(d.content)}]});}
    const heroOp=/^\/api\/website-cms\/entities\/page\/([^/]+)\/(hero-assignments|heroes)$/.exec(url.pathname);
@@ -123,6 +124,28 @@ const clone = value => JSON.parse(JSON.stringify(value));
   assert.equal(await page.locator('#officer-blink').evaluate(input=>input.checkValidity()),false);
   await page.locator('#officer-blink').fill('');
   assert.equal(await page.locator('#officer-blink').evaluate(input=>input.checkValidity()),true);
+  // Hero library: compact cards, then New hero from an existing hero, then pick it on a page.
+  await toHome();await openTile('library');await expect(page.locator('#hero-library')).toBeVisible();
+  await expect(page.locator('#library-cards .library-card')).toHaveCount(3);
+  assert((await page.locator('#library-cards .library-card').first().boundingBox()).height<150);
+  await page.locator('#new-library-hero').click();
+  await expect(page.locator('#library-editor-title')).toHaveText('New hero');await expect(page.locator('#save-library-hero')).toHaveText('Create hero');await expect(page.locator('#library-source')).toContainText('Blank design.');
+  await page.locator('[data-source="copy"]').click();await expect(page.locator('#hero-picker-title')).toHaveText('Start from a hero');
+  await pick('Library C');
+  await expect(page.locator('#library-source')).toContainText('Copy of Library C.');await expect(page.locator('#library-name')).toHaveValue('Library C copy');await expect(page.locator('#library-category-name')).toHaveValue('Seasonal');await expect(page.locator('#library-headline')).toHaveValue('Headline C');
+  // A name that exists is refused on screen before any request is sent.
+  await page.locator('#library-name').fill('library a');await expect(page.locator('#library-create-note')).toContainText('exists');await page.locator('#save-library-hero').click();assert.equal(heroCreates.length,0);
+  await page.locator('#library-name').fill('Winter made');await page.locator('#library-headline').fill('Made in the library');await expect(page.locator('#library-create-note')).toBeHidden();
+  await page.locator('#preview-new-hero').click();await expect(page.locator('#hero-preview-stage h3')).toHaveText('Made in the library');await expect(page.locator('#hero-preview-note')).toContainText('Nothing is saved');await page.getByRole('button',{name:'Close hero preview',exact:true}).click();
+  await page.locator('#save-library-hero').click();await expect(page.locator('#library-status')).toContainText('Hero “Winter made” created');
+  assert.equal(heroCreates.length,1);assert.equal(heroCreates[0].name,'Winter made');assert.equal(heroCreates[0].category,'Seasonal');assert.equal(heroCreates[0].hero.headline,'Made in the library');
+  await expect(page.locator('#library-cards .library-card')).toHaveCount(4);await expect(page.locator('#library-editor-title')).toHaveText('Winter made');await expect(page.locator('.library-card[aria-pressed="true"]')).toContainText('Winter made');await expect(page.locator('#save-library-hero')).toHaveText('Save library revision');await expect(page.locator('#library-source')).toBeHidden();
+  // Cancel returns to the selected hero; Blank starts with the first library background and no text.
+  await page.locator('#new-library-hero').click();await page.locator('[data-source="blank"]').click();await expect(page.locator('#library-headline')).toHaveValue('');await page.locator('#cancel-new-hero').click();await expect(page.locator('#library-editor-title')).toHaveText('Winter made');
+  // The new hero is in the page picker and can be chosen for a slot.
+  await toHome();await page.locator('.page-row').click();await page.locator('[data-tab="heroes"]').click();
+  await act('change','hero-0').click();await expect(page.locator('#hero-picker-cards .library-card')).toHaveCount(4);await pick('Winter made');
+  await expect(page.locator('#status')).toContainText('Hero changed');assert.equal(calls.at(-1).body.heroId,'custom-1');
   await toHome();await expect(page.locator('#hero-library')).toBeHidden();await page.locator('[data-action="history"]').click();
   await expect(page.locator('#history-list li')).toHaveCount(2);
   await expect(page.locator('#history-list li').first()).toContainText('Live now');

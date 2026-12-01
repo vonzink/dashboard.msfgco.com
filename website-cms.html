@@ -14,6 +14,7 @@
   <script defer src="/js/website-cms/content-fields.js"></script>
   <script defer src="/js/website-cms/home-screen.js"></script>
   <script defer src="/js/website-cms/page-screen.js"></script>
+  <script defer src="/js/website-cms/library-screen.js"></script>
   <script defer src="/js/website-cms/editor.js"></script>
 </head>
 <body>
@@ -32,20 +33,21 @@
       <div id="home-content"></div>
     </section>
     <nav id="part-nav" class="part-nav" aria-label="Website editor" hidden><button id="back-home" type="button" class="button secondary"><span aria-hidden="true">←</span> All website pages</button></nav>
-    <section id="hero-library" data-part="library" class="panel library-panel" aria-labelledby="library-title" hidden>
-      <div class="panel-heading"><div><h2 id="library-title">Hero library</h2><p class="muted">Shared designs. A page picks a hero from here and gets its newest saved version.</p></div><span id="library-count" class="badge">Loading</span></div>
+    <section id="hero-library" data-part="library" class="panel library-panel compact" aria-labelledby="library-title" hidden>
+      <div class="panel-heading"><div><h2 id="library-title">Hero library</h2><p class="muted">Shared designs. A page picks one and gets its newest saved version.</p></div><div class="library-head-actions"><span id="library-count" class="badge">Loading</span><button id="new-library-hero" type="button" class="button">New hero</button></div></div>
       <div id="library-unavailable" class="muted" hidden>The hero library is not configured in this workspace.</div>
       <div id="library-workspace" class="library-workspace">
         <div>
-          <div class="library-filters"><div><label for="library-search">Search hero library</label><input id="library-search" type="search" placeholder="Search by name or theme"></div><div><label for="library-category">Theme</label><select id="library-category"><option value="">All themes</option></select></div></div>
+          <div class="library-filters"><div><label for="library-search">Search</label><input id="library-search" type="search" placeholder="Name or theme"></div><div><label for="library-category">Theme</label><select id="library-category"><option value="">All themes</option></select></div></div>
           <div id="library-cards" class="library-cards" aria-label="Hero designs"></div>
           <p id="library-empty" class="muted" hidden>No designs match your search. Try another name or theme.</p>
         </div>
         <aside id="library-editor" class="library-editor" tabindex="-1" aria-labelledby="library-editor-title">
           <div class="panel-heading"><h3 id="library-editor-title">Choose a hero</h3><span id="library-draft-state" class="badge">Not loaded</span></div>
-          <form id="library-form"><fieldset id="library-fields" disabled><legend class="visually-hidden">Shared hero design</legend><div id="library-inputs"></div></fieldset><p id="library-base-revision" class="muted"></p><div class="library-actions"><button id="save-library-hero" class="button" type="submit" disabled>Save library revision</button><button id="reload-library-hero" class="button secondary" type="button" disabled>Load latest</button></div></form>
+          <div id="library-source" class="library-source" hidden></div>
+          <form id="library-form"><fieldset id="library-fields" disabled><legend class="visually-hidden">Shared hero design</legend><div id="library-inputs" class="library-inputs"></div></fieldset><p id="library-create-note" class="library-create-note" role="alert" hidden></p><p id="library-base-revision" class="muted"></p><div class="library-actions"><button id="save-library-hero" class="button" type="submit" disabled>Save library revision</button><button id="reload-library-hero" class="button secondary" type="button" disabled>Load latest</button><button id="preview-new-hero" class="button secondary" type="button" hidden>Preview</button><button id="cancel-new-hero" class="button secondary" type="button" hidden>Cancel</button></div></form>
           <p id="library-status" class="muted" role="status" aria-live="polite">Library saves do not change page assignments or the published website.</p>
-          <div class="library-saved-review"><label for="library-revision-picker">Saved library revision</label><select id="library-revision-picker" disabled></select><button id="preview-library-hero" class="button secondary" type="button" disabled>Preview saved hero</button><p class="muted">The editor loads the latest version. This picker previews an exact saved version.</p></div>
+          <div id="library-saved-review" class="library-saved-review"><label for="library-revision-picker">Saved version</label><div class="library-saved-row"><select id="library-revision-picker" disabled></select><button id="preview-library-hero" class="button secondary" type="button" disabled>Preview</button></div></div>
         </aside>
       </div>
     </section>

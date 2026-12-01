@@ -3,7 +3,7 @@
 (function () {
   'use strict';
   const byId = id => document.getElementById(id);
-  const state = { history: [], pendingRollback: null, entities: [], detail: null, publication: null, selected: null, dirty: false, busy: false, pending: null, recovering: false, media: [], library: [], libraryMedia: [], artwork: [], libraryDetail: null, libraryDirty: false, libraryRevision: null, previewHeroes: [], previewDefaults: null, scope: 'page', tab: null, tabs: [], pickerMode: null };
+  const state = { history: [], pendingRollback: null, entities: [], detail: null, publication: null, selected: null, dirty: false, busy: false, pending: null, recovering: false, media: [], library: [], libraryMedia: [], artwork: [], libraryDetail: null, libraryDirty: false, libraryNew: null, libraryRevision: null, previewHeroes: [], previewDefaults: null, scope: 'page', tab: null, tabs: [], pickerMode: null };
   const form = byId('draft-form');
   const dialog = byId('publish-confirmation');
   const clone = value => JSON.parse(JSON.stringify(value));
@@ -47,11 +47,17 @@
     const status = !hasDetail ? 'Loading' : state.dirty ? 'Unsaved changes' : state.detail.published?.revisionId === state.detail.latest.revisionId ? 'Published' : 'Draft not published';
     byId('draft-state').textContent = status; byId('draft-state').classList.toggle('badge-draft', status !== 'Published' && hasDetail);
     window.WebsitePageScreen.setLocked(byId('tab-heroes'), locked);
-    const libraryLocked = state.busy || state.recovering || !state.libraryDetail;
+    const creating = !!state.libraryNew;
+    const libraryLocked = state.busy || state.recovering || (!state.libraryDetail && !creating);
     byId('library-fields').disabled = libraryLocked;
-    for (const id of ['save-library-hero', 'reload-library-hero', 'library-revision-picker', 'preview-library-hero']) byId(id).disabled = libraryLocked;
+    for (const id of ['save-library-hero', 'reload-library-hero', 'library-revision-picker', 'preview-library-hero', 'preview-new-hero', 'cancel-new-hero']) byId(id).disabled = libraryLocked;
+    byId('new-library-hero').disabled = state.busy || state.recovering;
+    byId('save-library-hero').textContent = creating ? 'Create hero' : 'Save library revision';
+    for (const id of ['reload-library-hero']) byId(id).hidden = creating;
+    for (const id of ['preview-new-hero', 'cancel-new-hero', 'library-source']) byId(id).hidden = !creating;
+    byId('library-saved-review').hidden = creating;
     for (const card of document.querySelectorAll('.library-card')) card.disabled = state.busy || state.recovering;
-    byId('library-draft-state').textContent = state.libraryDirty ? 'Unsaved changes' : state.libraryDetail ? 'Saved version loaded' : 'Not loaded';
+    byId('library-draft-state').textContent = creating ? 'Not created yet' : state.libraryDirty ? 'Unsaved changes' : state.libraryDetail ? 'Saved version loaded' : 'Not loaded';
     byId('preview-page-revision').disabled = state.busy || !state.selected;
     for (const button of document.querySelectorAll('[data-rollback]')) button.disabled = state.busy || state.recovering;
     byId('confirm-rollback').disabled = state.busy || !state.pendingRollback;
@@ -336,7 +342,7 @@
     byId('library-empty').hidden = filtered.length > 0;
     for (const entry of filtered) {
       const card = libraryCard(entry);
-      card.setAttribute('aria-pressed', String(state.libraryDetail?.id === entry.id));
+      card.setAttribute('aria-pressed', String(!state.libraryNew && state.libraryDetail?.id === entry.id));
       card.addEventListener('click', () => {
         if (!mayDiscardLibrary()) return;
         task(async () => {
@@ -355,33 +361,67 @@
     if (current) paths.add(current);
     return [{ value: '', label: 'Use page default' }, ...[...paths].map(path => ({ value: path, label: path === '/apply/buy' ? 'Application — /apply/buy' : path }))];
   }
+  // The detail the form shows: a new hero's draft while one is being made, otherwise the loaded library hero.
+  const libraryShown = () => state.libraryNew ? state.libraryNew.draft : state.libraryDetail;
   function renderLibraryEditor() {
-    const detail = state.libraryDetail;
+    const detail = libraryShown(); if (!detail) return;
+    const creating = !!state.libraryNew;
     const content = detail.latest.content; const hero = content.hero;
-    byId('library-editor-title').textContent = content.name;
-    byId('library-base-revision').textContent = `Editing latest library revision ${detail.latest.revisionId}`;
+    byId('library-editor-title').textContent = creating ? 'New hero' : content.name;
+    byId('library-base-revision').textContent = creating ? '' : `Editing latest library revision ${detail.latest.revisionId}`;
+    byId('library-create-note').hidden = true; byId('library-create-note').textContent = '';
     const inputs = byId('library-inputs'); inputs.replaceChildren();
-    inputs.append(field('Design name', 'library-name', content.name, { maxLength: 120 }), field('Category', 'library-category-name', content.category, { maxLength: 60 }));
-    inputs.append(field('Library headline', 'library-headline', hero.headline, { maxLength: 140 }), field('Library description', 'library-description', hero.description, { multiline: true, maxLength: 420 }));
-    inputs.append(field('Triangle artwork', 'library-artwork', hero.artworkAsset || '', { choices: [{ value: '', label: 'No explicit artwork (legacy default)' }, ...state.artwork.map(art => ({ value: art.path, label: art.label }))] }));
-    inputs.append(field('Hero background', 'library-media', state.libraryMedia.findIndex(media => JSON.stringify(media) === JSON.stringify(hero.media)), { choices: state.libraryMedia.map((media, index) => ({ value: String(index), label: mediaLabel(media) })) }));
-    const details = node('details', undefined, 'library-layout'); details.append(node('summary', 'Layout & buttons'));
-    details.append(node('p', 'Use page default inherits the button label and destination from the assigned page. It does not hide the button.', 'muted'));
-    const alignments = node('div', undefined, 'field-row');
-    for (const [key, label] of [['desktopAlign', 'Desktop alignment'], ['mobileAlign', 'Mobile alignment']]) alignments.append(field(label, `library-${key}`, hero[key], { choices: ['left', 'center', 'right'] }));
-    details.append(alignments, field('Overlay darkness (0 to 1)', 'library-overlayOpacity', hero.overlayOpacity, { number: true }));
+    const wide = wrapper => { wrapper.classList.add('wide'); return wrapper; };
+    // A new hero takes one of the themes the library has; an existing design keeps its free theme text.
+    const theme = creating ? field('Theme', 'library-category-name', content.category, { choices: [{ value: '', label: 'Choose a theme' }, ...window.WebsiteLibraryScreen.themes(state.library)] }) : field('Theme', 'library-category-name', content.category, { maxLength: 60 });
+    inputs.append(field('Name', 'library-name', content.name, { maxLength: creating ? window.WebsiteLibraryScreen.MAX_NAME : 120 }), theme);
+    inputs.append(wide(field('Headline', 'library-headline', hero.headline, { maxLength: 140 })), wide(field('Description', 'library-description', hero.description, { multiline: true, maxLength: 420 })));
+    inputs.append(field('Triangle artwork', 'library-artwork', hero.artworkAsset || '', { choices: [{ value: '', label: 'None (legacy default)' }, ...state.artwork.map(art => ({ value: art.path, label: art.label }))] }));
+    inputs.append(field('Background', 'library-media', state.libraryMedia.findIndex(media => JSON.stringify(media) === JSON.stringify(hero.media)), { choices: state.libraryMedia.map((media, index) => ({ value: String(index), label: mediaLabel(media) })) }));
+    const details = node('details', undefined, 'library-layout wide'); details.append(node('summary', 'Layout & buttons'));
+    const grid = node('div', undefined, 'library-layout-grid');
+    for (const [key, label] of [['desktopAlign', 'Desktop alignment'], ['mobileAlign', 'Mobile alignment']]) grid.append(field(label, `library-${key}`, hero[key], { choices: ['left', 'center', 'right'] }));
+    grid.append(field('Overlay darkness (0 to 1)', 'library-overlayOpacity', hero.overlayOpacity, { number: true }));
     for (const [key, label] of [['primary', 'Primary'], ['secondary', 'Secondary']]) {
-      details.append(field(`${label} button label`, `library-${key}-label`, hero[key]?.label || '', { maxLength: 80, optional: true }), field(`${label} button destination`, `library-${key}-href`, hero[key]?.href || '', { choices: destinationChoices(hero[key]?.href) }));
+      grid.append(field(`${label} button label`, `library-${key}-label`, hero[key]?.label || '', { maxLength: 80, optional: true }), field(`${label} button destination`, `library-${key}-href`, hero[key]?.href || '', { choices: destinationChoices(hero[key]?.href) }));
     }
+    details.append(grid, node('p', '“Use page default” takes the button label and destination from the page. It does not hide the button.', 'muted'));
     inputs.append(details);
     const picker = byId('library-revision-picker'); picker.replaceChildren();
-    const revisions = libraryRevisions(detail);
-    for (const revision of revisions) { const option = node('option', `${revision.revisionId}${revision.revisionId === detail.latest.revisionId ? ' · Latest' : ' · Saved'}`); option.value = revision.revisionId; picker.append(option); }
-    picker.value = detail.latest.revisionId; state.libraryRevision = detail.latest;
+    if (!creating) {
+      for (const revision of libraryRevisions(detail)) { const option = node('option', `${revision.revisionId}${revision.revisionId === detail.latest.revisionId ? ' · Latest' : ' · Saved'}`); option.value = revision.revisionId; picker.append(option); }
+      picker.value = detail.latest.revisionId; state.libraryRevision = detail.latest;
+    }
     state.libraryDirty = false;
+    updateControls();
+  }
+  // New hero: the source row, the draft and the form. `kind` is 'blank' or 'copy' (then `entry` is the library hero copied).
+  function startNewHero(kind, entry) {
+    const screen = window.WebsiteLibraryScreen;
+    const themes = screen.themes(state.library);
+    const filter = byId('library-category').value;
+    const content = kind === 'copy' ? screen.copyContent(entry) : screen.blankContent(state.libraryMedia, filter || themes[0]);
+    if (!content) { byId('library-status').textContent = 'The library has no backgrounds, so a blank hero cannot start.'; return; }
+    state.libraryNew = { source: kind === 'copy' ? { kind, name: entry.content.name } : { kind }, draft: { latest: { revisionId: '', content }, revisions: [] } };
+    renderNewSource(); renderLibraryCards(); renderLibraryEditor();
+    byId('library-status').textContent = 'Not created yet. The hero joins the library when you choose Create hero.';
+    byId('library-editor').scrollIntoView({ block: 'nearest', behavior: 'instant' }); byId('library-name').focus();
+  }
+  function renderNewSource() {
+    if (!state.libraryNew) return;
+    window.WebsiteLibraryScreen.renderSource(byId('library-source'), state.libraryNew.source, {
+      chooseExisting: () => { if (mayDiscardLibrary()) openPicker({ kind: 'copy' }); },
+      chooseBlank: () => { if (mayDiscardLibrary()) startNewHero('blank'); },
+    }, state.libraryMedia.length > 0);
+  }
+  function showCreateNote() {
+    if (!state.libraryNew) return '';
+    const note = window.WebsiteLibraryScreen.problem(readLibraryEditor(), state.library);
+    byId('library-create-note').hidden = !note; byId('library-create-note').textContent = note;
+    return note;
   }
   function readLibraryEditor() {
-    const content = clone(state.libraryDetail.latest.content); const hero = content.hero;
+    const content = clone(libraryShown().latest.content); const hero = content.hero;
     content.name = byId('library-name').value; content.category = byId('library-category-name').value;
     for (const key of ['headline', 'description', 'desktopAlign', 'mobileAlign']) hero[key] = byId(`library-${key}`).value;
     hero.overlayOpacity = Number(byId('library-overlayOpacity').value);
@@ -395,13 +435,13 @@
   }
   async function loadLibraryHero(id) {
     const detail = await request(`/hero-library/${encodeURIComponent(id)}`);
-    state.libraryDetail = detail;
+    state.libraryDetail = detail; state.libraryNew = null;
     const entry = state.library.find(item => item.id === id);
     if (entry) { entry.content = clone(detail.latest.content); entry.revisionId = detail.latest.revisionId; }
     renderLibraryEditor(); renderLibraryCards();
     byId('library-status').textContent = 'Latest shared library revision loaded. Existing page assignments are unchanged.';
   }
-  async function loadLibrary() {
+  async function loadLibrary(selectId) {
     let result;
     try { result = await request('/hero-library'); }
     catch (error) {
@@ -411,11 +451,12 @@
     }
     state.library = result.heroes || []; state.libraryMedia = result.media || []; state.artwork = result.artwork || [];
     byId('library-workspace').hidden = !state.library.length; byId('library-unavailable').hidden = !!state.library.length;
+    byId('new-library-hero').hidden = !state.library.length;
     const category = byId('library-category'); const previous = category.value; category.replaceChildren();
     const all = node('option', 'All themes'); all.value = ''; category.append(all);
     for (const value of [...new Set(state.library.map(entry => entry.content.category))].sort()) { const option = node('option', value); option.value = value; category.append(option); }
     category.value = [...category.options].some(option => option.value === previous) ? previous : '';
-    if (state.library.length) await loadLibraryHero(state.library.find(entry => entry.id === state.libraryDetail?.id)?.id || state.library[0].id);
+    if (state.library.length) await loadLibraryHero(state.library.find(entry => entry.id === (selectId || state.libraryDetail?.id))?.id || state.library[0].id);
     else renderLibraryCards();
     if (state.detail && !state.dirty) renderEditor(); else if (state.detail) renderHeroTab();
   }
@@ -465,7 +506,7 @@
     task(async () => {
       await refreshLibraryList();
       state.pickerMode = mode;
-      byId('hero-picker-title').textContent = mode.kind === 'add' ? 'Add a hero' : 'Change this hero';
+      byId('hero-picker-title').textContent = { add: 'Add a hero', copy: 'Start from a hero' }[mode.kind] || 'Change this hero';
       const category = byId('picker-category'); category.replaceChildren();
       const all = node('option', 'All themes'); all.value = ''; category.append(all);
       for (const value of [...new Set(state.library.map(entry => entry.content.category))].sort()) { const option = node('option', value); option.value = value; category.append(option); }
@@ -549,11 +590,11 @@
     preference();
     stopVisualPreview = () => { disposed = true; motion.removeEventListener('change', preference); connection?.removeEventListener?.('change', preference); document.removeEventListener('visibilitychange', playback); removeVideo(); };
   }
-  function openVisualPreview(title, revisionId, heroes, defaults = null) {
+  function openVisualPreview(title, revisionId, heroes, defaults = null, note = null) {
     byId('hero-preview-sections').replaceChildren();
     const visual = byId('hero-visual-preview'); state.previewHeroes = clone(heroes);
     state.previewDefaults = defaults;
-    byId('hero-preview-title').textContent = title; byId('hero-preview-note').textContent = `Exact saved revision: ${revisionId}. Unsaved editor changes are not included.`;
+    byId('hero-preview-title').textContent = title; byId('hero-preview-note').textContent = note || `Exact saved revision: ${revisionId}. Unsaved editor changes are not included.`;
     const picker = byId('hero-preview-slot'); picker.replaceChildren();
     heroes.forEach((hero, index) => { const option = node('option', `Hero ${index + 1} · ${hero.active ? 'Active' : 'Inactive'} · ${hero.headline}`); option.value = String(index); picker.append(option); });
     byId('hero-preview-slot-field').hidden = heroes.length < 2;
@@ -629,7 +670,8 @@
   }
   function chooseHero(entry) {
     const mode = state.pickerMode; if (!mode) return;
-    if (mode.kind === 'add') heroAction('Hero added in a new draft. The published website has not changed.', base => pagePost('heroes', { baseRevisionId: base, heroId: entry.id, heroRevisionId: entry.revisionId }));
+    if (mode.kind === 'copy') startNewHero('copy', entry);
+    else if (mode.kind === 'add') heroAction('Hero added in a new draft. The published website has not changed.', base => pagePost('heroes', { baseRevisionId: base, heroId: entry.id, heroRevisionId: entry.revisionId }));
     else heroAction('Hero changed in a new draft. The published website has not changed.', base => pagePost('hero-assignments', { baseRevisionId: base, slotId: mode.slotId, heroId: entry.id, heroRevisionId: entry.revisionId, active: slotOf(mode.slotId).active }));
   }
   byId('page-picker').addEventListener('change', event => {
@@ -702,18 +744,32 @@
   function markLibraryDirty() {
     state.libraryDirty = true;
     for (const key of ['primary', 'secondary']) byId(`library-${key}-label`)?.setCustomValidity('');
-    byId('library-status').textContent = 'Unsaved library changes. Save a library revision before assigning these edits to a page.';
+    if (state.libraryNew) { byId('library-status').textContent = 'Not created yet. The hero joins the library when you choose Create hero.'; showCreateNote(); }
+    else byId('library-status').textContent = 'Unsaved library changes. Save a library revision before assigning these edits to a page.';
     updateControls();
   }
   libraryForm.addEventListener('input', markLibraryDirty);
   libraryForm.addEventListener('change', markLibraryDirty);
   libraryForm.addEventListener('submit', event => {
     event.preventDefault();
-    if (!state.libraryDetail || state.busy || state.recovering) return;
+    if (!libraryShown() || state.busy || state.recovering) return;
     for (const key of ['primary', 'secondary']) {
       const label = byId(`library-${key}-label`);
       label.setCustomValidity(byId(`library-${key}-href`).value && !label.value.trim() ? 'Enter a label for this button, or choose Use page default.' : '');
       label.addEventListener('input', () => label.setCustomValidity(''), { once: true });
+    }
+    if (state.libraryNew) {
+      if (showCreateNote()) return;
+      if (!libraryForm.reportValidity()) return;
+      const content = readLibraryEditor();
+      task(async () => {
+        const result = await request('/hero-library', { method: 'POST', body: JSON.stringify(window.WebsiteLibraryScreen.body(content)) });
+        state.libraryDirty = false;
+        await loadLibrary(result.id);
+        byId('library-status').textContent = `Hero “${content.name.trim()}” created. Pages can choose it now.`;
+        message('Hero created in the library. Choose it on a page to use it.');
+      });
+      return;
     }
     if (!libraryForm.reportValidity()) return;
     const id = state.libraryDetail.id; const baseRevisionId = state.libraryDetail.latest.revisionId;
@@ -725,6 +781,17 @@
       byId('library-status').textContent = `Library revision ${result.revisionId} saved on the server. Existing page assignments and the published website are unchanged.`;
       message('Shared hero saved. Assign its saved revision to a page separately.');
     });
+  });
+  byId('new-library-hero').addEventListener('click', () => {
+    if (state.busy || state.recovering || !mayDiscardLibrary()) return;
+    startNewHero('blank');
+  });
+  byId('cancel-new-hero').addEventListener('click', () => {
+    if (!state.libraryNew || !mayDiscardLibrary()) return;
+    if (state.libraryDetail) task(() => loadLibraryHero(state.libraryDetail.id));
+  });
+  byId('preview-new-hero').addEventListener('click', () => {
+    if (state.libraryNew) openVisualPreview(byId('library-name').value.trim() || 'New hero', 'not created yet', [readLibraryEditor().hero], null, 'Preview of the new hero as it is in the form. Nothing is saved.');
   });
   byId('reload-library-hero').addEventListener('click', () => {
     if (!state.libraryDetail || !mayDiscardLibrary()) return;
@@ -806,7 +873,8 @@
     if (state.busy || state.recovering) return;
     if ((state.dirty || state.libraryDirty) && !window.confirm('Go back to the page list and discard the unsaved changes?')) return;
     if (state.dirty) { state.dirty = false; renderEditor(); renderPagePreview(); }
-    if (state.libraryDirty && state.libraryDetail) renderLibraryEditor();
+    const wasNew = !!state.libraryNew; state.libraryNew = null;
+    if ((state.libraryDirty || wasNew) && state.libraryDetail) renderLibraryEditor();
     state.libraryDirty = false;
     showView('home'); updateControls();
   });
