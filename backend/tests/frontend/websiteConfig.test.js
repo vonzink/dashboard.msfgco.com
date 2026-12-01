@@ -14,8 +14,8 @@ describe('dashboard website origin', () => {
   it('uses the staging website from the staging dashboard', () => {
     expect(websiteOrigin('staging-dashboard.msfgco.com')).toBe('https://staging.msfg.us');
   });
-  it('stays empty in production until the production release sets it', () => {
-    expect(websiteOrigin('dashboard.msfgco.com')).toBe('');
+  it('uses the staging website from the production dashboard until the website production release', () => {
+    expect(websiteOrigin('dashboard.msfgco.com')).toBe('https://staging.msfg.us');
   });
   it('stays empty for unknown hosts', () => {
     expect(websiteOrigin('localhost')).toBe('');

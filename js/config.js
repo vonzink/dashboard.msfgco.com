@@ -9,7 +9,9 @@
   // Public website origin per dashboard hostname (see CONFIG.website).
   const WEBSITE_ORIGINS = {
     'staging-dashboard.msfgco.com': 'https://staging.msfg.us',
-    'dashboard.msfgco.com': '',
+    // Owner ruling 2026-12-01: the editor publishes to the staging publication bucket, so the
+    // production dashboard points at the staging website until the website's production release.
+    'dashboard.msfgco.com': 'https://staging.msfg.us',
   };
 
   const CONFIG = {
@@ -26,7 +28,7 @@
 
     // ========================================
     // PUBLIC WEBSITE (website editor media + "open published" links)
-    // Chosen by dashboard hostname. Production stays empty (links hidden) until the
+    // Chosen by dashboard hostname. Both dashboards use the staging website until the
     // production release sets https://msfg.us. Move into js/env.js when it lands.
     // ========================================
     website: {
