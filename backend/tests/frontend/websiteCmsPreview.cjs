@@ -27,7 +27,7 @@ const slotFrom = (design, id, active = true) => ({ ...clone(design.content.hero)
 const legalProse = [{ type: 'legal-prose', id: 'terms', heading: 'Terms of use', effectiveDate: '2026-01-01', body: [{ type: 'paragraph', content: [{ type: 'text', text: 'Sample legal text for the preview.' }] }] }];
 // path, name, group, draft, template, library designs on the page
 const plan = [
-  ['/', 'Homepage', 'Main pages', false, 'home', [0, 1, 2]], ['/buy', 'Purchase', 'Main pages', true, 'product', [3]], ['/refinance', 'Refinance', 'Main pages', false, 'product', [4]],
+  ['/', 'Homepage', 'Main pages', false, 'home', [0, 1, 2, 3, 4]], ['/buy', 'Purchase', 'Main pages', true, 'product', [3]], ['/refinance', 'Refinance', 'Main pages', false, 'product', [4]],
   ['/veterans', 'VA loans', 'Loan programs', true, 'division', [1, 2]], ['/reverse', 'Reverse mortgage', 'Loan programs', false, 'division', [5]], ['/investment', 'Investment property loans', 'Loan programs', false, 'division', []], ['/home-equity', 'Home equity', 'Loan programs', false, 'division', []],
   ['/contact', 'Contact us', 'Company', false, 'standard', []], ['/about', 'About us', 'Company', true, 'standard', [0]], ['/careers', 'Careers', 'Company', false, 'standard', []],
   ['/privacy', 'Privacy policy', 'Legal', false, 'legal', []], ['/terms', 'Terms of use', 'Legal', false, 'legal', []],
