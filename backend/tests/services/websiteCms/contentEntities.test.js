@@ -11,7 +11,7 @@ const fixture = require('../../../contracts/website/v1/fixtures/published.json')
 const actor = { id: 'publisher', is_active: true };
 const roots = [];
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
-async function setup(catalog) {
+async function setup(catalog, heroCatalog) {
   const root = await mkdtemp(join(tmpdir(), 'cms-content-test-')); roots.push(root);
   const snapshot = structuredClone(fixture), assets = {};
   for (const set of snapshot.media) for (const file of set.files) {
@@ -20,7 +20,7 @@ async function setup(catalog) {
   const manifest = Buffer.from(JSON.stringify(snapshot));
   const seed = { snapshot, manifest, assets, pointer: { generation: 1, publicationId: snapshot.publicationId, manifestKey: `publications/${snapshot.publicationId}/snapshot.json`, sha256: hash(manifest), schemaVersion: 1, activatedAt: snapshot.createdAt } };
   const adapters = await createLocalCmsAdapters({ editorialDirectory: join(root, 'editorial'), publicationDirectory: join(root, 'published'), seed, grants: { publisher: ['website.edit', 'website.publish'], editor: ['website.edit'], officer: ['website.profile.self'] } });
-  return { root, snapshot, adapters, service: createWebsiteCmsService({ ...adapters, contentCatalog: catalog }) };
+  return { root, snapshot, adapters, service: createWebsiteCmsService({ ...adapters, contentCatalog: catalog, heroCatalog }) };
 }
 afterEach(async () => { await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true }))); });
 async function save(service, kind, id, change) {
@@ -94,6 +94,20 @@ describe('page, officer and site content revisions', () => {
     expect(JSON.stringify((await adapters.publicationStore.readCurrent()).snapshot)).not.toContain('Saved editorial');
     await publish(service, adapters, 'officer', 'page-0', saved.revisionId);
     expect((await adapters.publicationStore.readCurrent()).snapshot.officers.find(row => row.id === 'page-0').biography).toBe('Saved editorial biography');
+  });
+  it('accepts a page template whose hero video is declared only in the hero catalog', async () => {
+    // The website's home template uses a hero video. Its media set comes from the hero catalog, not the content catalog.
+    const files = ['poster.jpg', '720p.mp4', '1080p-av1.mp4', '1080p.mp4'].map(name => {
+      const path = `/heroes/catalog-video/${name}`, bytes = Buffer.from(`catalog ${path}`);
+      return { path, bytes, file: { path, sha256: hash(bytes), bytes: bytes.length, contentType: name.endsWith('.jpg') ? 'image/jpeg' : 'video/mp4' } };
+    });
+    const heroCatalog = { entries: [], media: [{ name: 'catalog-video', kind: 'hero-video', files: files.map(row => row.file) }], assets: Object.fromEntries(files.map(row => [row.path, row.bytes])) };
+    const template = structuredClone(fixture.pages[0]); template.heroVariants[0].media = { kind: 'video', name: 'catalog-video' };
+    const catalog = { pages: [template], officers: [], media: [], assets: {} };
+    const { service } = await setup(catalog, heroCatalog);
+    expect(await service.initializeContentCatalog()).toEqual({ initialized: 0 });
+    const withoutHeroCatalog = await setup(catalog);
+    await expect(withoutHeroCatalog.service.initializeContentCatalog()).rejects.toMatchObject({ status: 422, code: 'website_content_catalog_invalid' });
   });
   it('imports vetted page copy into a draft while retaining chosen heroes and rejecting stale imports', async () => {
     const page = structuredClone(fixture.pages[0]); page.title = 'Reviewed page title'; page.sections[0].heading = 'Reviewed section heading';

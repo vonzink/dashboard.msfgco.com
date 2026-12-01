@@ -6,7 +6,7 @@ const { same, replace, seedPublished } = require('./contentEntities');
 const copy = value => structuredClone(value);
 /** Trusted composition only: prepared public content/assets become private initial drafts.
  * No HTTP creation, upload, activation or grant changes. Existing heads are never replaced. */
-function createContentCatalog({ contentCatalog, transaction, publicationStore, now, makeId }) {
+function createContentCatalog({ contentCatalog, transaction, publicationStore, now, makeId, completeMerge }) {
   const catalog = contentCatalog ? { pages: copy(contentCatalog.pages ?? []), officers: copy(contentCatalog.officers ?? []), media: copy(contentCatalog.media ?? []), assets: Object.fromEntries(Object.entries(contentCatalog.assets ?? {}).map(([path, bytes]) => [path, Buffer.from(bytes)])) } : { pages: [], officers: [], media: [], assets: {} };
   if (!Array.isArray(catalog.pages) || catalog.pages.length > 500 || !Array.isArray(catalog.officers) || catalog.officers.length > 1000 || !Array.isArray(catalog.media)) fail(422, 'website_content_catalog_invalid');
   const entries = [...catalog.pages.map(content => ({ entity: { kind: 'page', id: content.id }, content })), ...catalog.officers.map(content => ({ entity: { kind: 'officer', id: content.id }, content }))];
@@ -46,7 +46,9 @@ function createContentCatalog({ contentCatalog, transaction, publicationStore, n
         // Validate all supplied templates, including IDs that already exist, without replacing their saved values.
         const candidate = copy(snapshot);
         for (const entry of entries) replace(candidate, entry.entity, entry.content, `catalog-validation-${entry.entity.kind}-${entry.entity.id}`.slice(0,128));
-        try { parseSiteSnapshot(merge(candidate)); } catch { fail(422, 'website_content_catalog_invalid'); }
+        // A page template may use a hero video. Its media set is in the hero catalog, so validate with the complete
+        // merge (content and hero media) when the service supplies one.
+        try { parseSiteSnapshot((completeMerge ?? merge)(candidate)); } catch { fail(422, 'website_content_catalog_invalid'); }
         seedPublished(state, snapshot);
         let initialized = 0;
         for (const { entity, content } of entries) {
