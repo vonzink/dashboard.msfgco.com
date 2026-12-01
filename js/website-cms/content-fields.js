@@ -26,7 +26,7 @@
         }
       } else input = make(settings.multiline ? 'textarea' : 'input');
       input.id = id;
-      if (settings.multiline) input.rows = settings.rows || 3;
+      if (settings.multiline) input.rows = settings.rows || 2;
       if (!settings.choices) { input.maxLength = settings.maxLength || 10000; if (!settings.multiline) input.type = settings.type || 'text'; }
       input.required = !settings.optional;
       input.value = settings.lines ? (object[key] || []).join('\n') : (object[key] ?? '');
@@ -124,20 +124,21 @@
       host.append(make('p', 'Profile identity and URL are retained. Confirm licensing information before publishing.', 'muted'));
     } else {
       draft.sections.forEach((section, index) => {
-        const details = make('details', undefined, 'content-section'); details.open = true;
+        const details = make('details', undefined, 'content-section'); details.dataset.sectionType = section.type;
         details.append(make('summary', `${index + 1} · ${labels[section.type] || section.type}`));
+        const body = make('div', undefined, 'content-section-body'); details.append(body);
         host.append(details); const id = `section-${index}`;
-        if ('heading' in section) field(details, `Section heading: ${section.type}`, `${id}-heading`, section, 'heading');
-        if ('description' in section) field(details, 'Section description', `${id}-description`, section, 'description', { multiline: true });
-        if ('body' in section) prose(details, section.body, `${id}-body`, section.type === 'legal-prose' ? 200 : section.type === 'intro' ? 50 : 30);
-        if (section.type === 'legal-prose') field(details,'Effective date',`${id}-date`,section,'effectiveDate',{type:'date'});
-        if (section.type === 'service-cards' || section.type === 'program-cards') repeat(details, 'Card', section.cards, `${id}-card`, section.type === 'service-cards' ? 5 : 1, section.type === 'service-cards' ? 5 : 30, () => ({ title:'',description:'',link:{label:'',href:''} }), cardFields, section.type !== 'service-cards');
-        if (section.type === 'benefits' || section.type === 'process') repeat(details, section.type === 'process' ? 'Step' : 'Benefit', section.steps || section.items, `${id}-item`, 1, 20, () => ({ title:'',description:'' }), (area,item,itemId) => { field(area,'Title',`${itemId}-title`,item,'title');field(area,'Description',`${itemId}-description`,item,'description',{multiline:true}); });
-        if (section.type === 'faq') repeat(details,'Question',section.items,`${id}-faq`,1,50,() => ({question:'',answer:[{type:'paragraph',content:[{type:'text',text:''}]}]}),(area,item,itemId) => {field(area,'Question',`${itemId}-question`,item,'question');prose(area,item.answer,`${itemId}-answer`);});
+        if ('heading' in section) field(body, 'Heading', `${id}-heading`, section, 'heading');
+        if ('description' in section) field(body, 'Description', `${id}-description`, section, 'description', { multiline: true });
+        if ('body' in section) prose(body, section.body, `${id}-body`, section.type === 'legal-prose' ? 200 : section.type === 'intro' ? 50 : 30);
+        if (section.type === 'legal-prose') field(body,'Effective date',`${id}-date`,section,'effectiveDate',{type:'date'});
+        if (section.type === 'service-cards' || section.type === 'program-cards') repeat(body, 'Card', section.cards, `${id}-card`, section.type === 'service-cards' ? 5 : 1, section.type === 'service-cards' ? 5 : 30, () => ({ title:'',description:'',link:{label:'',href:''} }), cardFields, section.type !== 'service-cards');
+        if (section.type === 'benefits' || section.type === 'process') repeat(body, section.type === 'process' ? 'Step' : 'Benefit', section.steps || section.items, `${id}-item`, 1, 20, () => ({ title:'',description:'' }), (area,item,itemId) => { field(area,'Title',`${itemId}-title`,item,'title');field(area,'Description',`${itemId}-description`,item,'description',{multiline:true}); });
+        if (section.type === 'faq') repeat(body,'Question',section.items,`${id}-faq`,1,50,() => ({question:'',answer:[{type:'paragraph',content:[{type:'text',text:''}]}]}),(area,item,itemId) => {field(area,'Question',`${itemId}-question`,item,'question');prose(area,item.answer,`${itemId}-answer`);});
         if (section.type === 'officer-introduction') {
-          link(details,'Directory link',`${id}-link`,section,'link');
-          details.append(make('p','Featured officers use published profiles. Profile edits are saved and published separately.','muted'));
-          const choices = make('div', undefined, 'featured-officer-choices'); details.append(choices);
+          link(body,'Directory link',`${id}-link`,section,'link');
+          body.append(make('p','Featured officers use published profiles. Profile edits are saved and published separately.','muted'));
+          const choices = make('div', undefined, 'featured-officer-choices'); body.append(choices);
           function renderOfficerChoices() {
             choices.replaceChildren();
             const available = (options.entities || []).filter(item => item.kind === 'officer' && item.publishedRevisionId);
@@ -149,9 +150,9 @@
           }
           refreshOfficerChoices.push(renderOfficerChoices); renderOfficerChoices();
         }
-        if (section.type === 'testimonials') details.append(make('p', `${section.testimonialIds.length} approved testimonial references are retained.`, 'muted'));
-        if (section.type === 'estimator-reference') field(details,'Estimator disclosure',`${id}-disclosure`,section,'disclosure',{multiline:true});
-        if (section.type === 'cta') {link(details,'Primary button',`${id}-primary`,section,'primary');link(details,'Secondary button',`${id}-secondary`,section,'secondary',true);}
+        if (section.type === 'testimonials') body.append(make('p', `${section.testimonialIds.length} approved testimonial references are retained.`, 'muted'));
+        if (section.type === 'estimator-reference') field(body,'Estimator disclosure',`${id}-disclosure`,section,'disclosure',{multiline:true});
+        if (section.type === 'cta') {link(body,'Primary button',`${id}-primary`,section,'primary');link(body,'Secondary button',`${id}-secondary`,section,'secondary',true);}
       });
     }
     return { read: () => clone(draft), updateEntities(entities) { options.entities = entities; refreshOfficerChoices.forEach(render => render()); } };

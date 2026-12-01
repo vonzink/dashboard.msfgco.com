@@ -27,7 +27,7 @@ describe('website editor dashboard integration', () => {
   it('loads the existing synchronous auth gate and API client before editor code', () => {
     const html = read('website-cms.html');
     const scripts = [...html.matchAll(/<script\b[^>]*src="([^"]+)"[^>]*>/g)].map(match => match[1]);
-    expect(scripts).toEqual(['/js/auth-gate.js','/js/config.js','/js/api-server.js','/js/website-cms/content-fields.js','/js/website-cms/home-screen.js','/js/website-cms/editor.js']);
+    expect(scripts).toEqual(['/js/auth-gate.js','/js/config.js','/js/api-server.js','/js/website-cms/content-fields.js','/js/website-cms/home-screen.js','/js/website-cms/page-screen.js','/js/website-cms/editor.js']);
     expect(html).toMatch(/<script data-dashboard-auth src="\/js\/auth-gate.js"><\/script>/);
     expect(html).toContain('href="/"');
     const dashboard = read('index.html');

@@ -3,7 +3,7 @@
 (function () {
   'use strict';
   const byId = id => document.getElementById(id);
-  const state = { history: [], pendingRollback: null, entities: [], detail: null, publication: null, selected: null, dirty: false, busy: false, pending: null, recovering: false, media: [], library: [], libraryMedia: [], artwork: [], libraryDetail: null, libraryDirty: false, libraryRevision: null, previewHeroes: [], previewDefaults: null, scope: 'page' };
+  const state = { history: [], pendingRollback: null, entities: [], detail: null, publication: null, selected: null, dirty: false, busy: false, pending: null, recovering: false, media: [], library: [], libraryMedia: [], artwork: [], libraryDetail: null, libraryDirty: false, libraryRevision: null, previewHeroes: [], previewDefaults: null, scope: 'page', tab: null, tabs: [], pickerMode: null };
   const form = byId('draft-form');
   const dialog = byId('publish-confirmation');
   const clone = value => JSON.parse(JSON.stringify(value));
@@ -21,40 +21,42 @@
       400: 'Some fields could not be accepted. Check the content and try again.',
       401: 'Your staff session is no longer available. Sign in through the dashboard before continuing.',
       403: 'Only dashboard admins can change the website. Your account is not permitted to make this change.',
-      404: 'This page or revision is no longer available. Refresh the revision list.',
+      404: 'This page or revision is no longer available. Go back to the page list and open it again.',
       409: 'Another revision or publication changed first. Your input is still here. Review the latest version before saving or publishing again.',
       422: 'The selected content did not pass publication validation. Check the fields and media references before trying again.',
       503: 'The publishing service is temporarily unavailable. Your input is still here.',
     };
-    byId('error').textContent = error.officers?.length ? `Publishing is stopped. The application provider is Blink, and these loan officers have no Blink address: ${error.officers.join(', ')}. Add their addresses in the loan officer profiles, save and publish those profiles, or choose the website application, then publish again.` : error.message === 'website_publication_already_current' ? 'That publication is already the live website.' : messages[error.status] || 'The result could not be confirmed. Your input is still here. Refresh revisions to check the result before trying again.';
+    byId('error').textContent = error.officers?.length ? `Publishing is stopped. The application provider is Blink, and these loan officers have no Blink address: ${error.officers.join(', ')}. Add their addresses in the loan officer profiles, save and publish those profiles, or choose the website application, then publish again.` : error.message === 'website_publication_already_current' ? 'That publication is already the live website.' : messages[error.status] || 'The result could not be confirmed. Your input is still here. Check the result before trying again.';
     if (state.recovering) byId('error').textContent += ' Retry this publication before editing or choosing another revision.';
     byId('error').hidden = false;
   }
   function updateControls() {
     const hasDetail = !!state.detail;
-    byId('draft-fields').disabled = state.busy || state.recovering || !hasDetail;
-    byId('save-draft').disabled = state.busy || state.recovering || !hasDetail;
-    byId('refresh').disabled = state.busy;
-    byId('back-home').disabled = state.busy || state.recovering;
-    byId('page-picker').disabled = state.busy || state.recovering || !state.entities.length;
-    byId('revision-picker').disabled = state.busy || state.recovering || !hasDetail;
-    byId('review-publish').textContent = state.recovering ? 'Retry publication' : 'Review publication';
-    byId('review-publish').disabled = state.busy || !state.selected || state.selected.revisionId === state.detail?.published?.revisionId;
+    const locked = state.busy || state.recovering;
+    byId('draft-fields').disabled = locked || !hasDetail;
+    byId('save-draft').disabled = locked || !hasDetail;
+    byId('back-home').disabled = locked;
+    byId('page-picker').disabled = locked || !state.entities.length;
+    byId('review-publish').textContent = state.recovering ? 'Retry publication' : 'Publish';
+    const live = !!state.selected && state.selected.revisionId === state.detail?.published?.revisionId;
+    byId('review-publish').disabled = state.busy || !state.selected || (live && !state.dirty && !state.recovering);
     byId('confirm-publish').disabled = state.busy || !state.pending;
     byId('cancel-publish').disabled = state.busy;
-    byId('draft-state').textContent = state.dirty ? 'Unsaved changes' : hasDetail ? 'Saved version loaded' : 'Not loaded';
+    byId('publish-note').textContent = state.recovering ? 'A publication is waiting to be retried. Retry it before you edit.' : !state.selected ? '' : state.dirty ? 'Publish saves your text changes first.' : live ? 'Nothing to publish: this draft is already live.' : '';
+    byId('preview-note').hidden = !state.dirty;
+    const status = !hasDetail ? 'Loading' : state.dirty ? 'Unsaved changes' : state.detail.published?.revisionId === state.detail.latest.revisionId ? 'Published' : 'Draft not published';
+    byId('draft-state').textContent = status; byId('draft-state').classList.toggle('badge-draft', status !== 'Published' && hasDetail);
+    window.WebsitePageScreen.setLocked(byId('tab-heroes'), locked);
     const libraryLocked = state.busy || state.recovering || !state.libraryDetail;
     byId('library-fields').disabled = libraryLocked;
     for (const id of ['save-library-hero', 'reload-library-hero', 'library-revision-picker', 'preview-library-hero']) byId(id).disabled = libraryLocked;
     for (const card of document.querySelectorAll('.library-card')) card.disabled = state.busy || state.recovering;
-    for (const button of document.querySelectorAll('[data-assign-hero]')) button.disabled = state.busy || state.recovering || state.dirty || !state.library.length;
-    for (const note of document.querySelectorAll('.assignment-note')) note.textContent = state.dirty ? 'Save or refresh your page edits before assigning a library hero.' : 'Assignment saves a new page revision. It does not publish or alter the library.';
     byId('library-draft-state').textContent = state.libraryDirty ? 'Unsaved changes' : state.libraryDetail ? 'Saved version loaded' : 'Not loaded';
     byId('preview-page-revision').disabled = state.busy || !state.selected;
     for (const button of document.querySelectorAll('[data-rollback]')) button.disabled = state.busy || state.recovering;
     byId('confirm-rollback').disabled = state.busy || !state.pendingRollback;
     byId('cancel-rollback').disabled = state.busy;
-    byId('content-import').hidden = state.detail?.entity.kind !== 'page' || !state.detail?.hasContentImport;
+    byId('content-import').hidden = state.detail?.entity.kind !== 'page' || !state.detail?.hasContentImport || state.tab !== 'text';
     byId('load-website-copy').hidden = byId('content-import').hidden;
     byId('load-website-copy').disabled = state.busy || state.recovering;
   }
@@ -110,102 +112,108 @@
   function mediaLabel(media) {
     return media.kind === 'video' ? `Video — ${media.name}` : `Image — ${media.desktopAsset}`;
   }
+  const pagePath = (content, kind) => kind === 'page' ? content.path : kind === 'officer' ? `/loan-officers/${content.slug}` : '/contact';
   function renderEditor() {
     const content = state.detail.latest.content;
     const kind = state.detail.entity.kind;
-    byId('editor-title').textContent = `${contentTitle(content, kind)} draft`;
-    byId('page-only-fields').hidden = kind !== 'page';
-    byId('page-title').disabled = kind !== 'page';
-    byId('page-description').disabled = kind !== 'page';
-    byId('content-fields-title').textContent = kind === 'page' ? 'Page sections' : kind === 'officer' ? 'Officer profile' : 'Company contact';
-    byId('content-fields-note').textContent = kind === 'page' ? 'Edit content within the approved layout. Page URLs and section types stay fixed.' : 'Save a draft, review its exact content, and publish when ready.';
+    const isPage = kind === 'page';
+    byId('editor-title').textContent = contentTitle(content, kind);
+    byId('editor-address').textContent = pagePath(content, kind);
+    byId('page-title').disabled = !isPage;
+    byId('page-description').disabled = !isPage;
     contentEditor = window.WebsiteContentFields.create(byId('section-fields'), kind, content, { photoAssets: state.detail.photoAssets, entities: state.entities });
-    byId('base-revision').textContent = `Based on ${state.detail.latest.revisionId}`;
-    if (kind !== 'page') { byId('hero-fields').replaceChildren(); return; }
-    byId('page-title').value = content.title;
-    byId('page-description').value = content.description;
-    byId('base-revision').textContent = `Based on ${state.detail.latest.revisionId}`;
-    state.media = clone(state.libraryMedia);
-    for (const variant of content.heroVariants) {
-      if (!state.media.some(media => JSON.stringify(media) === JSON.stringify(variant.media))) state.media.push(clone(variant.media));
-    }
-    if (!state.media.some(media => JSON.stringify(media) === JSON.stringify(content.fallbackImage))) state.media.push(clone(content.fallbackImage));
-    const heroes = byId('hero-fields'); heroes.replaceChildren();
-    content.heroVariants.forEach((hero, index) => {
-      const details = node('details', undefined, 'hero-editor');
-      details.open = index === 0;
-      details.dataset.heroId = hero.id;
-      details.append(node('summary', `Hero ${index + 1} · ${hero.active ? 'Active' : 'Inactive'}`));
-      details.append(node('p', hero.id, 'hero-id'));
-      const activeLabel = node('label', undefined, 'checkbox-label');
-      const active = node('input'); active.type = 'checkbox'; active.checked = hero.active; active.id = `hero-${index}-active`;
-      activeLabel.htmlFor = active.id; activeLabel.append(active, document.createTextNode(`Hero ${index + 1} active`)); details.append(activeLabel);
-      details.append(field(`Hero ${index + 1} headline`, `hero-${index}-headline`, hero.headline));
-      details.append(field(`Hero ${index + 1} description`, `hero-${index}-description`, hero.description, { multiline: true }));
-      const alignments = node('div', undefined, 'field-row');
-      alignments.append(field(`Hero ${index + 1} desktop alignment`, `hero-${index}-desktopAlign`, hero.desktopAlign, { choices: ['left', 'center', 'right'] }));
-      alignments.append(field(`Hero ${index + 1} mobile alignment`, `hero-${index}-mobileAlign`, hero.mobileAlign, { choices: ['left', 'center', 'right'] })); details.append(alignments);
-      details.append(field(`Hero ${index + 1} overlay darkness`, `hero-${index}-overlayOpacity`, hero.overlayOpacity, { number: true }));
-      details.append(field(`Hero ${index + 1} background`, `hero-${index}-media`, state.media.findIndex(media => JSON.stringify(media) === JSON.stringify(hero.media)), { choices: state.media.map((media, i) => ({ value: String(i), label: mediaLabel(media) })) }));
-      details.append(node('p', 'Choose from media already available to this page. Uploading new media is not connected in this review.', 'muted'));
-      heroes.append(details);
-    });
-    renderAssignments();
+    byId('section-fields').classList.toggle('flat', !isPage);
+    state.tabs = isPage ? window.WebsitePageScreen.tabsFor(content) : [];
+    if (!state.tabs.some(tab => tab.id === state.tab)) state.tab = state.tabs[0]?.id ?? null;
+    if (isPage) { byId('page-title').value = content.title; byId('page-description').value = content.description; }
+    renderHeroTab(); showTab();
   }
+  // Only the parts of the open page that the tab names are visible. Sections and FAQs share one list of fields.
+  function showTab() {
+    const isPage = state.detail?.entity.kind === 'page';
+    byId('page-tabs').hidden = !isPage;
+    window.WebsitePageScreen.renderTabs(byId('page-tabs'), state.tabs, state.tab, selectTab);
+    byId('tab-heroes').hidden = !isPage || state.tab !== 'heroes';
+    byId('draft-form').hidden = isPage && state.tab === 'heroes';
+    byId('page-only-fields').hidden = !isPage || state.tab !== 'text';
+    byId('section-fields').hidden = isPage && !['sections', 'faqs'].includes(state.tab);
+    const shown = [];
+    for (const details of byId('section-fields').querySelectorAll('details[data-section-type]')) {
+      details.hidden = isPage && (state.tab === 'faqs') !== (details.dataset.sectionType === 'faq');
+      if (!details.hidden) shown.push(details);
+    }
+    if (shown.length === 1) shown[0].open = true;
+    updateControls();
+  }
+  function selectTab(id) { state.tab = id; showTab(); }
+  // A required field in a hidden tab or a closed section cannot show its message. Go to it first.
+  function validateForm() {
+    const bad = form.querySelector(':invalid');
+    if (bad) {
+      const details = bad.closest('details[data-section-type]');
+      if (details) { state.tab = details.dataset.sectionType === 'faq' ? 'faqs' : 'sections'; showTab(); details.open = true; } else if (bad.closest('#page-only-fields')) { state.tab = 'text'; showTab(); }
+    }
+    return form.reportValidity();
+  }
+  // Text only: heroes are selected from the library and saved by their own actions, so they pass through unchanged.
   function readEditor() {
     const content = contentEditor.read();
     if (state.detail.entity.kind !== 'page') return content;
     content.title = byId('page-title').value;
     content.description = byId('page-description').value;
-    content.heroVariants.forEach((hero, index) => {
-      hero.active = byId(`hero-${index}-active`).checked;
-      ['headline', 'description', 'desktopAlign', 'mobileAlign'].forEach(key => { hero[key] = byId(`hero-${index}-${key}`).value; });
-      hero.overlayOpacity = Number(byId(`hero-${index}-overlayOpacity`).value);
-      hero.media = clone(state.media[Number(byId(`hero-${index}-media`).value)]);
-    });
     return content;
   }
+  function canon(value) {
+    if (Array.isArray(value)) return value.map(canon);
+    if (value && typeof value === 'object') return Object.fromEntries(Object.keys(value).sort().map(key => [key, canon(value[key])]));
+    return value;
+  }
+  const sameDesign = (hero, design) => { const strip = ({ id, active, ...rest }) => JSON.stringify(canon(rest)); return strip(hero) === strip(design); };
+  // The library name shows when the hero is still identical to a design of the library; otherwise its headline shows.
+  function heroName(hero) { return state.library.find(entry => sameDesign(hero, entry.content.hero))?.content.name || ''; }
+  function heroLimits() { const content = state.detail.latest.content; return window.WebsitePageScreen.heroLimits(content.template, content.path); }
+  function renderHeroTab() {
+    const host = byId('tab-heroes');
+    if (!state.detail || state.detail.entity.kind !== 'page') { host.replaceChildren(); return; }
+    const heroes = state.detail.latest.content.heroVariants.map(hero => ({ id: hero.id, active: hero.active, headline: hero.headline, name: heroName(hero), picture: posterFor(hero), artwork: artworkFor(hero) }));
+    window.WebsitePageScreen.renderHeroes(host, { heroes, limits: heroLimits(), libraryCount: state.library.length, recovering: state.recovering }, { toggle: toggleHero, change: id => openPicker({ kind: 'change', slotId: id }), remove: removeHero, add: () => openPicker({ kind: 'add' }) });
+    updateControls();
+  }
+  // The short summary the publish confirmation shows.
   function renderRevision(target, revision) {
     target.replaceChildren();
-    if (!revision?.content) { target.append(node('p', 'No saved revision selected.', 'muted')); return; }
+    if (!revision?.content) return;
     const content = revision.content;
-    if (state.detail.entity.kind !== 'page') { target.append(node('p', revision.revisionId, 'revision-code')); window.WebsiteContentFields.preview(target, state.detail.entity.kind, content); return; }
-    target.append(node('p', revision.revisionId, 'revision-code'), node('h3', content.title), node('p', content.description));
-    target.append(node('h3', `${content.heroVariants.filter(hero => hero.active).length} active heroes`));
-    const list = node('ul');
-    for (const hero of content.heroVariants) {
-      const item = node('li');
-      item.append(node('strong', `${hero.active ? 'Active' : 'Inactive'} · ${hero.headline}`), node('p', hero.description), node('p', mediaLabel(hero.media), 'muted'));
-      list.append(item);
-    }
-    target.append(list);
-    window.WebsiteContentFields.preview(target, 'page', content);
+    if (state.detail.entity.kind !== 'page') { window.WebsiteContentFields.preview(target, state.detail.entity.kind, content); return; }
+    const active = content.heroVariants.filter(hero => hero.active).length;
+    target.append(node('h3', content.title), node('p', content.description), node('p', `${active} active ${active === 1 ? 'hero' : 'heroes'}`, 'muted'));
+  }
+  // The right-hand preview: the saved draft drawn in HTML.
+  function renderPagePreview() {
+    window.WebsitePageScreen.renderPreview(byId('page-preview'), state.detail.entity.kind, state.selected?.content, {
+      picture: posterFor, artwork: artworkFor, content: window.WebsiteContentFields.preview,
+      buttons: hero => { const defaults = pageDefaultButtons(state.selected.content, state.detail.previewDefaults); return { primary: hero.primary || defaults.primary, secondary: hero.secondary || defaults.secondary }; },
+    });
   }
   function renderRevisions(selectedId) {
     const revisions = [...state.detail.revisions];
     if (state.detail.published && !revisions.some(revision => revision.revisionId === state.detail.published?.revisionId)) revisions.push(state.detail.published);
-    const picker = byId('revision-picker'); picker.replaceChildren();
-    for (const revision of revisions) {
-      const suffix = revision.revisionId === state.detail.published?.revisionId ? ' · Published' : revision.revisionId === state.detail.latest.revisionId ? ' · Latest draft' : ' · Saved draft';
-      const option = node('option', `${revision.revisionId}${suffix}`); option.value = revision.revisionId; picker.append(option);
-    }
-    const chosen = revisions.find(revision => revision.revisionId === selectedId) || revisions.find(revision => revision.revisionId === state.detail.latest.revisionId) || revisions[0];
-    picker.value = chosen?.revisionId || ''; state.selected = chosen;
-    renderRevision(byId('revision-preview'), chosen);
-  }
-  function renderPublication() {
-    byId('publication-id').textContent = state.publication ? `${state.publication.publicationId} · generation ${state.publication.generation}` : 'Unavailable';
+    // The newest saved draft, or the revision a waiting publication names.
+    state.selected = revisions.find(revision => revision.revisionId === selectedId) || revisions.find(revision => revision.revisionId === state.detail.latest.revisionId) || revisions[0];
+    renderPagePreview(); updateControls();
   }
   async function loadPage(entity, selectedId) {
     const detail = await request(`/entities/${entity.kind}/${encodeURIComponent(entity.id)}`);
     state.detail = detail; state.publication = detail.publication; state.dirty = false;
-    byId('page-picker').value = entityKey(entity); renderEditor(); renderRevisions(selectedId); renderPublication(); renderPublishedLink();
+    byId('page-picker').value = entityKey(entity); renderEditor(); renderRevisions(selectedId); renderPublishedLink();
   }
   function renderEntityPicker(selectedKey) {
     const picker = byId('page-picker'); picker.replaceChildren();
-    // The picker lists the items of the open part: pages, loan officers or company details.
+    // The picker lists the loan officers; pages and company details have none.
     for (const entity of state.entities.filter(item => item.kind === state.scope)) { const option = node('option', `${entity.kind === 'page' ? entity.path : entity.kind === 'officer' ? 'Officer' : 'Company'} — ${entity.title}${entity.publishedRevisionId ? '' : ' · Not published'}`); option.value = entityKey(entity); picker.append(option); }
     if (selectedKey) picker.value = selectedKey;
+    // Only the loan officer part has a picker. A page or the company details show one item.
+    byId('page-picker-wrap').hidden = state.scope !== 'officer';
   }
   async function refreshEntitySummaries() {
     const result = await request('/entities?kind=all');
@@ -250,7 +258,7 @@
   async function loadEntities(id, selectedId) {
     const result = await request('/entities?kind=all');
     state.entities = result.entities.filter(entity => ['page', 'site', 'officer'].includes(entity.kind));
-    state.publication = result.publication; renderPublication();
+    state.publication = result.publication;
     if (result.pendingPublication) {
       state.pending = clone(result.pendingPublication); state.recovering = true;
       id = entityKey(state.pending.selections[0]); selectedId = state.pending.selections[0].revisionId;
@@ -308,6 +316,17 @@
     if (!revisions.some(item => item.revisionId === detail.latest.revisionId)) revisions.unshift(detail.latest);
     return revisions;
   }
+  function libraryCard(entry) {
+    const card = node('button', undefined, 'library-card'); card.type = 'button'; card.dataset.libraryHero = entry.id;
+    const visual = node('span', undefined, 'library-card-image');
+    const poster = node('img'); poster.src = posterFor(entry.content.hero); poster.alt = ''; poster.loading = 'lazy'; poster.width = 640; poster.height = 360;
+    visual.append(poster);
+    const artPath = artworkFor(entry.content.hero);
+    if (artPath) { const art = node('img', undefined, 'library-card-artwork'); art.src = artPath; art.alt = ''; art.loading = 'lazy'; visual.append(art); }
+    const caption = node('span', undefined, 'library-card-caption'); caption.append(node('strong', entry.content.name), node('span', entry.content.category));
+    card.append(visual, caption);
+    return card;
+  }
   function renderLibraryCards() {
     const query = byId('library-search').value.trim().toLowerCase();
     const category = byId('library-category').value;
@@ -316,15 +335,8 @@
     byId('library-count').textContent = `${filtered.length} of ${state.library.length} designs`;
     byId('library-empty').hidden = filtered.length > 0;
     for (const entry of filtered) {
-      const card = node('button', undefined, 'library-card'); card.type = 'button'; card.dataset.libraryHero = entry.id;
+      const card = libraryCard(entry);
       card.setAttribute('aria-pressed', String(state.libraryDetail?.id === entry.id));
-      const visual = node('span', undefined, 'library-card-image');
-      const poster = node('img'); poster.src = posterFor(entry.content.hero); poster.alt = ''; poster.loading = 'lazy'; poster.width = 640; poster.height = 360;
-      visual.append(poster);
-      const artPath = artworkFor(entry.content.hero);
-      if (artPath) { const art = node('img', undefined, 'library-card-artwork'); art.src = artPath; art.alt = ''; art.loading = 'lazy'; visual.append(art); }
-      const caption = node('span', undefined, 'library-card-caption'); caption.append(node('strong', entry.content.name), node('span', entry.content.category));
-      card.append(visual, caption);
       card.addEventListener('click', () => {
         if (!mayDiscardLibrary()) return;
         task(async () => {
@@ -405,53 +417,43 @@
     category.value = [...category.options].some(option => option.value === previous) ? previous : '';
     if (state.library.length) await loadLibraryHero(state.library.find(entry => entry.id === state.libraryDetail?.id)?.id || state.library[0].id);
     else renderLibraryCards();
-    if (state.detail && !state.dirty) renderEditor(); else renderAssignments();
+    if (state.detail && !state.dirty) renderEditor(); else if (state.detail) renderHeroTab();
   }
   function mayDiscardLibrary() { return !state.libraryDirty || window.confirm('Discard the unsaved library changes and load the saved design?'); }
-  function assignmentRevisions(picker, revisions, latestId) {
-    picker.replaceChildren();
-    for (const revision of revisions) { const option = node('option', `${revision.revisionId}${revision.revisionId === latestId ? ' · Latest' : ' · Saved'}`); option.value = revision.revisionId; picker.append(option); }
-    picker.value = latestId;
+  // The hero picker: one click chooses a library hero. It reads the list again, so a page always gets the newest revision.
+  async function refreshLibraryList() {
+    const result = await request('/hero-library');
+    state.library = result.heroes || [];
   }
-  function renderAssignments() {
-    document.querySelectorAll('.hero-assignment').forEach(element => element.remove());
-    if (!state.detail || state.detail.entity.kind !== 'page' || !state.library.length) return;
-    const defaultEntry = state.library.find(entry => entry.id === state.libraryDetail?.id) || state.library[0];
-    const defaultRevisions = state.libraryDetail?.id === defaultEntry.id ? libraryRevisions(state.libraryDetail) : [{ revisionId: defaultEntry.revisionId }];
-    state.detail.latest.content.heroVariants.forEach((slot, index) => {
-      const host = document.querySelector(`[data-hero-id="${CSS.escape(slot.id)}"]`); if (!host) return;
-      const assignment = node('section', undefined, 'hero-assignment'); assignment.dataset.slotId = slot.id;
-      assignment.append(node('h4', 'Assign from the shared library'));
-      assignment.append(field(`Hero ${index + 1} library design`, `assignment-${index}-hero`, defaultEntry.id, { choices: state.library.map(entry => ({ value: entry.id, label: entry.content.name })) }));
-      const revisionField = field(`Hero ${index + 1} library revision`, `assignment-${index}-revision`, defaultEntry.revisionId, { choices: defaultRevisions.map(revision => ({ value: revision.revisionId, label: `${revision.revisionId}${revision.revisionId === defaultEntry.revisionId ? ' · Latest saved' : ' · Saved'}` })) }); assignment.append(revisionField);
-      const activeLabel = node('label', undefined, 'checkbox-label'); const active = node('input'); active.type = 'checkbox'; active.id = `assignment-${index}-active`; active.checked = slot.active; activeLabel.htmlFor = active.id; activeLabel.append(active, document.createTextNode('Make this slot active in the saved page')); assignment.append(activeLabel);
-      const button = node('button', 'Save hero assignment', 'button secondary'); button.type = 'button'; button.dataset.assignHero = slot.id; assignment.append(button, node('p', '', 'assignment-note muted')); host.append(assignment);
-      const picker = byId(`assignment-${index}-hero`); const revisionPicker = byId(`assignment-${index}-revision`);
-      let previousHeroId = picker.value;
-      picker.addEventListener('change', () => {
-        const heroId = picker.value;
-        task(async () => {
-          try {
-            const detail = await request(`/hero-library/${encodeURIComponent(heroId)}`);
-            assignmentRevisions(revisionPicker, libraryRevisions(detail), detail.latest.revisionId);
-            previousHeroId = heroId;
-          } catch (error) { picker.value = previousHeroId; throw error; }
-        });
-      });
-      button.addEventListener('click', () => {
-        if (state.dirty || state.busy || state.recovering) return;
-        const id = state.detail.entity.id;
-        const payload = { baseRevisionId: state.detail.latest.revisionId, slotId: slot.id, heroId: picker.value, heroRevisionId: revisionPicker.value, active: active.checked };
-        task(async () => {
-          const result = await request(`/entities/page/${encodeURIComponent(id)}/hero-assignments`, { method: 'POST', body: JSON.stringify(payload) });
-          state.pending = null;
-          await loadEntities(entityKey(state.detail.entity), result.revisionId);
-          message(`Hero assignment saved as page revision ${result.revisionId}. Review this saved page before publishing. The shared library has not changed.`);
-        });
-      });
-    });
+  function renderPicker() {
+    const query = byId('picker-search').value.trim().toLowerCase();
+    const category = byId('picker-category').value;
+    const filtered = state.library.filter(entry => (!category || entry.content.category === category) && `${entry.content.name} ${entry.content.category} ${entry.content.hero.headline}`.toLowerCase().includes(query));
+    const cards = byId('hero-picker-cards'); cards.replaceChildren();
+    byId('hero-picker-empty').hidden = filtered.length > 0;
+    for (const entry of filtered) {
+      const card = libraryCard(entry);
+      card.addEventListener('click', () => { byId('hero-picker').close(); chooseHero(entry); });
+      cards.append(card);
+    }
     updateControls();
   }
+  function openPicker(mode) {
+    if (state.busy || state.recovering) return;
+    task(async () => {
+      await refreshLibraryList();
+      state.pickerMode = mode;
+      byId('hero-picker-title').textContent = mode.kind === 'add' ? 'Add a hero' : 'Change this hero';
+      const category = byId('picker-category'); category.replaceChildren();
+      const all = node('option', 'All themes'); all.value = ''; category.append(all);
+      for (const value of [...new Set(state.library.map(entry => entry.content.category))].sort()) { const option = node('option', value); option.value = value; category.append(option); }
+      byId('picker-search').value = '';
+      renderPicker(); byId('hero-picker').showModal();
+    });
+  }
+  byId('picker-search').addEventListener('input', renderPicker);
+  byId('picker-category').addEventListener('change', renderPicker);
+
   let stopVisualPreview = () => {};
   function pageDefaultButtons(page, supplied) {
     // Match PublishedHomepageView, DivisionPage and ProductPage. The homepage
@@ -536,20 +538,72 @@
     visual.showModal(); renderVisualHero();
   }
 
-  function markPageDirty(event) { if (event.target.closest('.hero-assignment')) return; state.dirty = true; updateControls(); }
+  function markPageDirty() { state.dirty = true; updateControls(); }
   form.addEventListener('input', markPageDirty);
   form.addEventListener('change', markPageDirty);
+  // One draft save: the text of the form becomes a new saved revision. Returns its id.
+  async function saveDraft() {
+    const content = readEditor(); const id = state.detail.entity.id; const baseRevisionId = state.detail.latest.revisionId;
+    const result = await request(`/entities/${state.detail.entity.kind}/${encodeURIComponent(id)}/revisions`, { method: 'POST', body: JSON.stringify({ baseRevisionId, content }) });
+    state.dirty = false; state.pending = null;
+    return result.revisionId;
+  }
   form.addEventListener('submit', event => {
     event.preventDefault();
-    if (!form.reportValidity()) return;
-    const content = readEditor(); const id = state.detail.entity.id; const baseRevisionId = state.detail.latest.revisionId;
+    if (state.busy || state.recovering || !validateForm()) return;
     task(async () => {
-      const result = await request(`/entities/${state.detail.entity.kind}/${encodeURIComponent(id)}/revisions`, { method: 'POST', body: JSON.stringify({ baseRevisionId, content }) });
-      state.dirty = false; state.pending = null;
-      message(`Draft saved as ${result.revisionId}. The published website has not changed.`);
-      await loadEntities(entityKey(state.detail.entity), result.revisionId);
+      const revisionId = await saveDraft();
+      message(`Draft saved as ${revisionId}. The published website has not changed.`);
+      await loadEntities(entityKey(state.detail.entity), revisionId);
     });
   });
+  // Hero actions save by themselves as a new draft. Unsaved text edits are saved first, never refused.
+  // `run(base)` makes the hero change on top of revision `base` and answers { revisionId }.
+  function heroAction(done, run, { textIncluded = false } = {}) {
+    if (state.busy || state.recovering || !state.detail) return false;
+    if (state.dirty && !validateForm()) return false;
+    task(async () => {
+      message('Saving the hero in a new draft…');
+      const id = entityKey(state.detail.entity);
+      let base = state.detail.latest.revisionId;
+      if (state.dirty && !textIncluded) base = await saveDraft();
+      let result;
+      try { result = await run(base); }
+      catch (error) {
+        // The page changed on the server, or the change was refused: show what is saved now.
+        // Text that is typed but not saved stays in the form.
+        if (!state.dirty) { try { await loadEntities(id, undefined); } catch { /* The first error is the one to show. */ } }
+        renderHeroTab();
+        throw error;
+      }
+      state.dirty = false; state.pending = null;
+      await loadEntities(id, result.revisionId);
+      message(done);
+    });
+    return true;
+  }
+  const slotOf = id => state.detail.latest.content.heroVariants.find(hero => hero.id === id);
+  const pagePost = (path, body) => request(`/entities/page/${encodeURIComponent(state.detail.entity.id)}/${path}`, { method: 'POST', body: JSON.stringify(body) });
+  // Switch and Remove are plain page saves of the page's own content (text edits ride along in the same save).
+  function changeSlots(change) {
+    return base => {
+      const content = state.dirty ? readEditor() : clone(state.detail.latest.content);
+      change(content);
+      return pagePost('revisions', { baseRevisionId: base, content });
+    };
+  }
+  function toggleHero(id, active) {
+    const started = heroAction(active ? 'Hero switched on in a new draft. The published website has not changed.' : 'Hero switched off in a new draft. The published website has not changed.', changeSlots(content => { content.heroVariants.find(hero => hero.id === id).active = active; }), { textIncluded: true });
+    if (!started) renderHeroTab();
+  }
+  function removeHero(id) {
+    heroAction('Hero removed in a new draft. The published website has not changed.', changeSlots(content => { content.heroVariants = content.heroVariants.filter(hero => hero.id !== id); }), { textIncluded: true });
+  }
+  function chooseHero(entry) {
+    const mode = state.pickerMode; if (!mode) return;
+    if (mode.kind === 'add') heroAction('Hero added in a new draft. The published website has not changed.', base => pagePost('heroes', { baseRevisionId: base, heroId: entry.id, heroRevisionId: entry.revisionId }));
+    else heroAction('Hero changed in a new draft. The published website has not changed.', base => pagePost('hero-assignments', { baseRevisionId: base, slotId: mode.slotId, heroId: entry.id, heroRevisionId: entry.revisionId, active: slotOf(mode.slotId).active }));
+  }
   byId('page-picker').addEventListener('change', event => {
     if (!mayDiscard()) { event.target.value = state.detail ? entityKey(state.detail.entity) : ''; return; }
     const entity = state.entities.find(item => entityKey(item) === event.target.value);
@@ -566,19 +620,21 @@
       message('Reviewed website copy loaded into a new saved draft. Hero selections and the published website are unchanged.');
     });
   });
-  byId('refresh').addEventListener('click', () => {
-    if (!mayDiscard() || !mayDiscardLibrary()) return;
-    task(async () => { await loadEntities(state.detail ? entityKey(state.detail.entity) : undefined, state.selected?.revisionId); await loadLibrary(); await loadHistory(); message('Revision list refreshed. Published content and saved drafts are shown separately.'); });
-  });
-  byId('revision-picker').addEventListener('change', event => {
-    state.selected = [...state.detail.revisions, ...(state.detail.published ? [state.detail.published] : [])].find(revision => revision.revisionId === event.target.value);
-    state.pending = null; renderRevision(byId('revision-preview'), state.selected); updateControls();
-  });
-  byId('review-publish').addEventListener('click', () => {
-    if (!state.selected || !state.publication || state.busy) return;
+  function openPublishReview() {
+    if (!state.selected || !state.publication) return;
     // Preserve this request after ambiguous failures, so a retry can reconcile.
     if (!state.pending) state.pending = { requestId: `publish-${crypto.randomUUID()}`, basePublicationId: state.publication.publicationId, selections: [{ kind: state.detail.entity.kind, id: state.detail.entity.id, revisionId: state.selected.revisionId, action: 'replace' }] };
     renderRevision(byId('confirmation-summary'), state.selected); updateControls(); dialog.showModal();
+  }
+  byId('review-publish').addEventListener('click', () => {
+    if (state.busy) return;
+    // Unsaved text is saved first as the newest draft, then the confirmation shows that draft.
+    if (state.dirty && !state.recovering) {
+      if (!validateForm()) return;
+      task(async () => { const revisionId = await saveDraft(); await loadEntities(entityKey(state.detail.entity), revisionId); openPublishReview(); });
+      return;
+    }
+    openPublishReview();
   });
   byId('cancel-publish').addEventListener('click', () => dialog.close());
   dialog.addEventListener('cancel', event => { if (state.busy) event.preventDefault(); });
@@ -597,10 +653,9 @@
         throw error;
       }
       state.pending = null; state.recovering = false; dialog.close();
-      state.publication = result; renderPublication();
+      state.publication = result;
       message(`Published ${result.publicationId}. The website picks it up on its next check, usually within a minute. Other saved drafts stay private.`);
-      byId('adoption-status').textContent = 'Published. The website has not necessarily shown it yet: it picks up a new publication on its next check, usually within a minute.';
-      // Refresh the publication/revision panel without replacing unsaved edits.
+      // Refresh the saved revisions without replacing unsaved edits.
       const detail = await request(`/entities/${state.detail.entity.kind}/${encodeURIComponent(state.detail.entity.id)}`);
       const oldLatest = state.detail.latest;
       state.detail = { ...detail, latest: oldLatest };
@@ -688,9 +743,8 @@
         throw error;
       }
       state.pendingRollback = null; byId('rollback-confirmation').close();
-      state.publication = result; renderPublication();
+      state.publication = result;
       message(`The website was rolled back to publication ${result.publicationId}. It picks that up on its next check, usually within a minute. Nothing was deleted and your drafts did not change.`);
-      byId('adoption-status').textContent = 'Rolled back. The website has not necessarily shown it yet: it picks up the change on its next check, usually within a minute.';
       await loadHistory();
       if (state.dirty) await refreshEntitySummaries(); else await loadEntities(state.detail ? entityKey(state.detail.entity) : undefined);
     });
@@ -713,6 +767,7 @@
     const entity = page || state.entities.find(item => item.kind === kind);
     if (!entity) { message(kind === 'officer' ? 'No loan officer profiles are available yet.' : 'This part is not available.'); return; }
     const previous = state.scope; state.scope = kind; renderEntityPicker(entityKey(entity));
+    state.tab = null;
     task(async () => {
       try { await loadPage(entity); }
       catch (error) { state.scope = previous; renderEntityPicker(state.detail ? entityKey(state.detail.entity) : undefined); throw error; }
@@ -733,5 +788,5 @@
       ? `Publishing from this page updates ${origin.host}. The website picks up a new publication within about a minute.`
       : 'Publishing from this page updates the website connected to this dashboard. The website picks up a new publication within about a minute.';
   })();
-  task(async () => { await loadEntities(); showView(state.recovering ? 'editor' : 'home'); await loadLibrary(); await loadHistory(); message('Ready to edit. Saved drafts stay private until you publish a selected version.'); });
+  task(async () => { await loadEntities(); showView(state.recovering ? 'editor' : 'home'); await loadLibrary(); await loadHistory(); message('Ready to edit. Saved drafts stay private until you publish.'); });
 })();
