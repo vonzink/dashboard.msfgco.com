@@ -190,3 +190,78 @@ describe('page screen wiring and removed parts', () => {
     expect(editor).toMatch(/if \(state\.dirty && !textIncluded\) base = await saveDraft\(\)/);
   });
 });
+
+describe('compact rows, picker search, home rule, live preview', () => {
+  const { filterHeroes } = screen();
+  const entry = (id, name, category, headline) => ({ id, content: { name, category, hero: { headline } } });
+  const library = [entry('a', 'Spring home', 'Seasonal', 'Find the home that fits'), entry('b', 'Veterans first', 'Military', 'Your service earned this'), entry('c', 'Holiday gifts', 'Seasonal', 'Give the gift of home')];
+  it('filters the picker by name, theme and headline, in any case', () => {
+    expect(filterHeroes(library, 'veterans', '').map(e => e.id)).toEqual(['b']);
+    expect(filterHeroes(library, 'MILITARY', '').map(e => e.id)).toEqual(['b']);
+    expect(filterHeroes(library, 'gift of', '').map(e => e.id)).toEqual(['c']);
+    expect(filterHeroes(library, 'home', '').map(e => e.id)).toEqual(['a', 'c']);
+    expect(filterHeroes(library, 'home', 'Seasonal').map(e => e.id)).toEqual(['a', 'c']);
+    expect(filterHeroes(library, '', 'Military').map(e => e.id)).toEqual(['b']);
+    expect(filterHeroes(library, '  ', '')).toHaveLength(3);
+    expect(filterHeroes(library, 'nothing', '')).toHaveLength(0);
+  });
+  const home = (...states) => model(...states.map((active, n) => ({ id: `hero-${n}`, active, headline: `H${n}` })));
+  const reason = 'The homepage needs one active hero.';
+  it('home: the last active hero cannot be switched off or removed, and the reason shows', () => {
+    const { host } = cards(home(true, false, false), { requireActive: true });
+    expect(control(host, 'active', 'hero-0').disabled).toBe(true);
+    expect(control(host, 'remove', 'hero-0').disabled).toBe(true);
+    expect(control(host, 'change', 'hero-0').disabled).toBe(false);
+    expect(control(host, 'active', 'hero-1').disabled).toBe(false);
+    expect(control(host, 'remove', 'hero-1').disabled).toBe(false);
+    expect(host.textContent).toContain(reason);
+  });
+  it('home: with two active heroes both can be switched off or removed, with no reason line', () => {
+    const { host } = cards(home(true, true), { requireActive: true });
+    expect(control(host, 'active', 'hero-0').disabled).toBe(false);
+    expect(control(host, 'remove', 'hero-1').disabled).toBe(false);
+    expect(host.textContent).not.toContain(reason);
+  });
+  it('other pages may switch every hero off', () => {
+    const { host } = cards(home(true), { requireActive: false });
+    expect(control(host, 'active', 'hero-0').disabled).toBe(false);
+    expect(host.textContent).not.toContain(reason);
+  });
+  it('the last-active switch stays off after unlocking', () => {
+    const { host } = cards(home(true, false), { requireActive: true });
+    setLocked(host, true); setLocked(host, false);
+    expect(control(host, 'active', 'hero-0').disabled).toBe(true);
+  });
+  it('draws the preview from the content it is given, such as unsaved text', () => {
+    const helpers = { picture: () => '', artwork: () => '', buttons: () => ({}), content: () => {} };
+    const host = new Element('div');
+    renderPreview(host, 'page', { title: 'Saved title', description: 'D', heroVariants: [] }, helpers);
+    expect(host.textContent).toContain('Saved title');
+    renderPreview(host, 'page', { title: 'Typed title', description: 'D', heroVariants: [] }, helpers);
+    expect(host.textContent).toContain('Typed title');
+    expect(host.textContent).not.toContain('Saved title');
+  });
+  const html = read('website-cms.html'); const editor = read('js/website-cms/editor.js'); const css = read('css/website-cms.css');
+  it('has one slim top bar and no tall title or notice bar', () => {
+    expect(html).not.toContain('<h1>Website publishing</h1>');
+    expect(html).not.toContain('class="review-banner"');
+    expect(html).toMatch(/<header class="cms-header">[\s\S]*Back to dashboard[\s\S]*id="environment-banner"/);
+    expect(css).not.toMatch(/\.cms-header \{[^}]*padding: 32px/);
+  });
+  it('keeps hero rows to one small line', () => {
+    expect(css).toMatch(/\.hero-card \{ grid-template-columns: 56px/);
+    expect(css).toMatch(/\.hero-card-body strong, \.hero-card-body \.muted \{ white-space: nowrap/);
+  });
+  it('wires the picker: focus on open, Enter picks the first, current hero marked', () => {
+    expect(editor).toContain("byId('hero-picker').showModal(); byId('picker-search').focus();");
+    expect(editor).toMatch(/event\.key === 'Enter'[^]*tiles\[0\]\?\.click\(\)/);
+    expect(editor).toMatch(/event\.key === 'Escape'[^]*byId\('hero-picker'\)\.close\(\)/);
+    expect(editor).toContain('In this slot now');
+    expect(editor).toContain('picker-headline');
+  });
+  it('wires the live preview and the Not saved yet mark, and the old note is gone', () => {
+    expect(editor).toMatch(/function livePreview\(\)[^]*renderPagePreview\(readEditor\(\)\)/);
+    expect(html).toContain('Not saved yet');
+    expect(html).not.toContain('Unsaved text changes are not shown here');
+  });
+});

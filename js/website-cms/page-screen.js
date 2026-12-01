@@ -29,6 +29,12 @@
     return tabs;
   }
 
+  // The picker's search: name, theme and headline, any case; an empty theme means all.
+  function filterHeroes(entries, query, category) {
+    const text = String(query || '').trim().toLowerCase();
+    return entries.filter(entry => (!category || entry.content.category === category) && `${entry.content.name} ${entry.content.category} ${entry.content.hero.headline}`.toLowerCase().includes(text));
+  }
+
   function renderTabs(container, tabs, activeId, onSelect) {
     container.replaceChildren();
     for (const tab of tabs) {
@@ -40,8 +46,9 @@
   }
 
   // Why Add, Change or Remove is off. Every off button has one of these lines on the screen.
-  function heroNotes(limits, count, libraryCount, recovering) {
+  function heroNotes(limits, count, libraryCount, recovering, onlyActive) {
     const notes = [];
+    if (onlyActive) notes.push('The homepage needs one active hero.');
     if (recovering) notes.push('A publication is waiting to be retried. Retry it first, then edit heroes.');
     if (!libraryCount) notes.push('The hero library has no heroes to choose from, so Add and Change are off.');
     if (count >= limits.max) notes.push(`This page has the most heroes it can have (${limits.max}), so Add is off.`);
@@ -49,21 +56,27 @@
     return notes;
   }
 
-  // model: { heroes: [{ id, active, name, headline, picture, artwork }], limits, libraryCount, recovering }
+  // model: { heroes: [{ id, active, name, headline, picture, artwork }], limits, libraryCount, recovering, requireActive }
+  // requireActive (the home page): an action that would leave no active hero is off, with a reason.
   function renderHeroes(container, model, handlers) {
     container.replaceChildren();
     const count = model.heroes.length;
+    const activeCount = model.heroes.filter(hero => hero.active).length;
+    let onlyActive = false;
     const list = node('ul', undefined, 'hero-cards');
     for (const hero of model.heroes) {
       const item = node('li', undefined, 'hero-card'); item.dataset.heroId = hero.id;
       const visual = node('span', undefined, 'hero-card-image');
       if (hero.picture) { const picture = node('img'); picture.src = hero.picture; picture.alt = ''; picture.loading = 'lazy'; visual.append(picture); }
       if (hero.artwork) { const art = node('img', undefined, 'hero-card-artwork'); art.src = hero.artwork; art.alt = ''; visual.append(art); }
+      const lastActive = !!model.requireActive && hero.active && activeCount <= 1;
+      if (lastActive) onlyActive = true;
       const body = node('span', undefined, 'hero-card-body');
       body.append(node('strong', hero.name || hero.headline));
       if (hero.name && hero.name !== hero.headline) body.append(node('span', hero.headline, 'muted'));
       const toggle = node('label', undefined, 'hero-switch');
       const box = node('input'); box.type = 'checkbox'; box.checked = hero.active; box.dataset.heroAction = 'active'; box.dataset.heroId = hero.id;
+      box.disabled = lastActive; box.dataset.limited = lastActive ? '1' : '';
       box.setAttribute('role', 'switch');
       box.addEventListener('change', () => handlers.toggle(hero.id, box.checked));
       toggle.append(box, node('span', 'Active'));
@@ -71,7 +84,7 @@
       change.disabled = !model.libraryCount; change.dataset.limited = change.disabled ? '1' : '';
       change.addEventListener('click', () => handlers.change(hero.id));
       const remove = node('button', 'Remove', 'button secondary'); remove.type = 'button'; remove.dataset.heroAction = 'remove'; remove.dataset.heroId = hero.id;
-      remove.disabled = count <= model.limits.min; remove.dataset.limited = remove.disabled ? '1' : '';
+      remove.disabled = count <= model.limits.min || lastActive; remove.dataset.limited = remove.disabled ? '1' : '';
       remove.addEventListener('click', () => handlers.remove(hero.id));
       item.append(visual, body, toggle, change, remove);
       list.append(item);
@@ -82,7 +95,7 @@
     add.addEventListener('click', () => handlers.add());
     const row = node('div', undefined, 'hero-add-row'); row.append(add);
     const notes = node('div', undefined, 'hero-notes');
-    for (const text of heroNotes(model.limits, count, model.libraryCount, model.recovering)) notes.append(node('p', text, 'muted'));
+    for (const text of heroNotes(model.limits, count, model.libraryCount, model.recovering, onlyActive)) notes.append(node('p', text, 'muted'));
     container.append(list, row, notes);
     setLocked(container, !!model.recovering);
   }
@@ -123,5 +136,5 @@
     return stage;
   }
 
-  window.WebsitePageScreen = { heroLimits, tabsFor, renderTabs, renderHeroes, setLocked, renderPreview, heroNotes };
+  window.WebsitePageScreen = { filterHeroes, heroLimits, tabsFor, renderTabs, renderHeroes, setLocked, renderPreview, heroNotes };
 })();

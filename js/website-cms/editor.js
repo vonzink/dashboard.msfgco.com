@@ -176,7 +176,7 @@
     const host = byId('tab-heroes');
     if (!state.detail || state.detail.entity.kind !== 'page') { host.replaceChildren(); return; }
     const heroes = state.detail.latest.content.heroVariants.map(hero => ({ id: hero.id, active: hero.active, headline: hero.headline, name: heroName(hero), picture: posterFor(hero), artwork: artworkFor(hero) }));
-    window.WebsitePageScreen.renderHeroes(host, { heroes, limits: heroLimits(), libraryCount: state.library.length, recovering: state.recovering }, { toggle: toggleHero, change: id => openPicker({ kind: 'change', slotId: id }), remove: removeHero, add: () => openPicker({ kind: 'add' }) });
+    window.WebsitePageScreen.renderHeroes(host, { heroes, limits: heroLimits(), libraryCount: state.library.length, recovering: state.recovering, requireActive: state.detail.latest.content.template === 'home' && state.detail.latest.content.path === '/' }, { toggle: toggleHero, change: id => openPicker({ kind: 'change', slotId: id }), remove: removeHero, add: () => openPicker({ kind: 'add' }) });
     updateControls();
   }
   // The short summary the publish confirmation shows.
@@ -189,10 +189,10 @@
     target.append(node('h3', content.title), node('p', content.description), node('p', `${active} active ${active === 1 ? 'hero' : 'heroes'}`, 'muted'));
   }
   // The right-hand preview: the saved draft drawn in HTML.
-  function renderPagePreview() {
-    window.WebsitePageScreen.renderPreview(byId('page-preview'), state.detail.entity.kind, state.selected?.content, {
+  function renderPagePreview(content = state.selected?.content) {
+    window.WebsitePageScreen.renderPreview(byId('page-preview'), state.detail.entity.kind, content, {
       picture: posterFor, artwork: artworkFor, content: window.WebsiteContentFields.preview,
-      buttons: hero => { const defaults = pageDefaultButtons(state.selected.content, state.detail.previewDefaults); return { primary: hero.primary || defaults.primary, secondary: hero.secondary || defaults.secondary }; },
+      buttons: hero => { const defaults = pageDefaultButtons(content, state.detail.previewDefaults); return { primary: hero.primary || defaults.primary, secondary: hero.secondary || defaults.secondary }; },
     });
   }
   function renderRevisions(selectedId) {
@@ -428,16 +428,38 @@
   function renderPicker() {
     const query = byId('picker-search').value.trim().toLowerCase();
     const category = byId('picker-category').value;
-    const filtered = state.library.filter(entry => (!category || entry.content.category === category) && `${entry.content.name} ${entry.content.category} ${entry.content.hero.headline}`.toLowerCase().includes(query));
+    const filtered = window.WebsitePageScreen.filterHeroes(state.library, query, category);
     const cards = byId('hero-picker-cards'); cards.replaceChildren();
     byId('hero-picker-empty').hidden = filtered.length > 0;
+    const slot = state.pickerMode?.kind === 'change' ? slotOf(state.pickerMode.slotId) : null;
     for (const entry of filtered) {
-      const card = libraryCard(entry);
+      const card = pickerTile(entry, !!slot && sameDesign(slot, entry.content.hero));
       card.addEventListener('click', () => { byId('hero-picker').close(); chooseHero(entry); });
       cards.append(card);
     }
     updateControls();
   }
+  // A compact tile: the picture with the hero's headline over it, then name and theme. The hero now in the slot is marked.
+  function pickerTile(entry, current) {
+    const card = libraryCard(entry); card.classList.add('picker-tile');
+    card.querySelector('.library-card-image').append(node('span', entry.content.hero.headline, 'picker-headline'));
+    if (current) { card.classList.add('is-current'); card.setAttribute('aria-current', 'true'); card.querySelector('.library-card-caption').append(node('span', 'In this slot now', 'picker-current')); }
+    return card;
+  }
+  // Enter in the search field chooses the first result. Arrow keys move between the search field and the tiles.
+  byId('picker-search').addEventListener('keydown', event => {
+    const tiles = [...byId('hero-picker-cards').querySelectorAll('.picker-tile')];
+    // A search field clears itself on Escape; here Escape closes the list.
+    if (event.key === 'Escape') { event.preventDefault(); byId('hero-picker').close(); } else if (event.key === 'Enter') { event.preventDefault(); tiles[0]?.click(); } else if (event.key === 'ArrowDown') { event.preventDefault(); tiles[0]?.focus(); }
+  });
+  byId('hero-picker-cards').addEventListener('keydown', event => {
+    const keys = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
+    if (!(event.key in keys)) return;
+    const tiles = [...byId('hero-picker-cards').querySelectorAll('.picker-tile')]; const at = tiles.indexOf(document.activeElement);
+    if (at < 0) return;
+    event.preventDefault();
+    if (at + keys[event.key] < 0) byId('picker-search').focus(); else tiles[Math.min(tiles.length - 1, at + keys[event.key])].focus();
+  });
   function openPicker(mode) {
     if (state.busy || state.recovering) return;
     task(async () => {
@@ -448,7 +470,7 @@
       const all = node('option', 'All themes'); all.value = ''; category.append(all);
       for (const value of [...new Set(state.library.map(entry => entry.content.category))].sort()) { const option = node('option', value); option.value = value; category.append(option); }
       byId('picker-search').value = '';
-      renderPicker(); byId('hero-picker').showModal();
+      renderPicker(); byId('hero-picker').showModal(); byId('picker-search').focus();
     });
   }
   byId('picker-search').addEventListener('input', renderPicker);
@@ -538,7 +560,13 @@
     visual.showModal(); renderVisualHero();
   }
 
-  function markPageDirty() { state.dirty = true; updateControls(); }
+  // The preview follows typing: it is drawn again from the form shortly after the last key.
+  let previewTimer = 0;
+  function livePreview() {
+    clearTimeout(previewTimer);
+    previewTimer = setTimeout(() => { if (state.dirty && state.detail && !state.recovering) renderPagePreview(readEditor()); }, 150);
+  }
+  function markPageDirty() { state.dirty = true; updateControls(); livePreview(); }
   form.addEventListener('input', markPageDirty);
   form.addEventListener('change', markPageDirty);
   // One draft save: the text of the form becomes a new saved revision. Returns its id.
@@ -777,7 +805,7 @@
   byId('back-home').addEventListener('click', () => {
     if (state.busy || state.recovering) return;
     if ((state.dirty || state.libraryDirty) && !window.confirm('Go back to the page list and discard the unsaved changes?')) return;
-    if (state.dirty) { state.dirty = false; renderEditor(); }
+    if (state.dirty) { state.dirty = false; renderEditor(); renderPagePreview(); }
     if (state.libraryDirty && state.libraryDetail) renderLibraryEditor();
     state.libraryDirty = false;
     showView('home'); updateControls();

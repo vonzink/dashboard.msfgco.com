@@ -18,9 +18,9 @@
 </head>
 <body>
   <a class="skip-link" href="#editor">Skip to editor</a>
-  <div id="environment-banner" class="review-banner" role="note">Checking where publishing goes…</div>
   <header class="cms-header">
-    <div><a id="back-dashboard" href="/">Back to dashboard</a><p class="brand">MSFG <span>Website</span></p><h1>Website publishing</h1><p>Save a draft. Review a version. Publish when it is ready. Only dashboard admins can use this page.</p></div>
+    <a id="back-dashboard" href="/">← Back to dashboard</a><h1 class="brand">MSFG <span>Website</span></h1>
+    <p id="environment-banner" class="env-note" role="note">Checking where publishing goes…</p>
     <a id="open-homepage" class="button secondary" href="#" hidden target="_blank" rel="noopener noreferrer">Open published homepage <span aria-hidden="true">↗</span></a>
   </header>
   <main class="cms-shell">
@@ -79,9 +79,8 @@
           <button id="review-publish" type="button" class="button" disabled>Publish</button>
         </div>
         <p id="publish-note" class="muted" role="status"></p>
-        <h2 id="publish-title">Draft preview</h2>
+        <h2 id="publish-title">Draft preview <span id="preview-note" class="badge badge-draft" hidden>Not saved yet</span></h2>
         <div id="page-preview" class="page-preview" aria-live="polite"></div>
-        <p id="preview-note" class="muted" hidden>Unsaved text changes are not shown here until you save the draft.</p>
       </aside>
     </div>
     </div>
