@@ -12,6 +12,7 @@ const { guidelineUpload, guidelineProcess, guidelineSearch, validate, validateQu
 const { getUploadUrl, deleteObject, BUCKETS } = require('../services/s3');
 const { processGuideline } = require('../services/guidelineParser');
 const logger = require('../lib/logger');
+const { deleted } = require('../utils/response');
 
 const S3_GUIDELINES_PREFIX = 'guidelines';
 

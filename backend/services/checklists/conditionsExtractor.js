@@ -737,7 +737,7 @@ function parseGenericNumberedConditions(text) {
 
     if (!active || isGlobalNoiseLine(line)) continue;
 
-    const itemMatch = line.match(/^\d+[\).]\s+(.+)$/);
+    const itemMatch = line.match(/^\d+[).]\s+(.+)$/);
     if (itemMatch) {
       flush();
       currentLines = [itemMatch[1]];

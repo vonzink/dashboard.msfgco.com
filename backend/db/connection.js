@@ -22,7 +22,7 @@ pool.ping = async function() {
     connection.release();
     return true;
   } catch (error) {
-    throw new Error(`Database ping failed: ${error.message}`);
+    throw new Error(`Database ping failed: ${error.message}`, { cause: error });
   }
 };
 

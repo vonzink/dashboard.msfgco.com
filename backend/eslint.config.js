@@ -22,6 +22,8 @@ export default [
         setInterval: "readonly",
         clearInterval: "readonly",
         URL: "readonly",
+        URLSearchParams: "readonly",
+        DOMException: "readonly",
         fetch: "readonly",
         AbortSignal: "readonly",
         structuredClone: "readonly",
@@ -48,6 +50,8 @@ export default [
     },
   },
   {
-    ignores: ["node_modules/", "*.bak", "*.bak.*"],
+    // contracts/website/ is a byte-identical copy of the website repo's contract (hash-checked; linted there).
+    // tests/frontend/*.browser.cjs are Playwright scripts with browser globals, run by hand, not by vitest.
+    ignores: ["node_modules/", "*.bak", "*.bak.*", "contracts/website/", "tests/frontend/*.browser.cjs"],
   },
 ];

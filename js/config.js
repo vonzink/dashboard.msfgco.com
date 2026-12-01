@@ -6,6 +6,14 @@
 (() => {
   'use strict';
 
+  // Public website origin per dashboard hostname (see CONFIG.website).
+  const WEBSITE_ORIGINS = {
+    'staging-dashboard.msfgco.com': 'https://staging.msfg.us',
+    // Owner ruling 2026-12-01: the editor publishes to the staging publication bucket, so the
+    // production dashboard points at the staging website until the website's production release.
+    'dashboard.msfgco.com': 'https://staging.msfg.us',
+  };
+
   const CONFIG = {
     // ========================================
     // API SETTINGS
@@ -16,6 +24,15 @@
       timeout: 30000,
       retryAttempts: 3,
       retryDelay: 1000,
+    },
+
+    // ========================================
+    // PUBLIC WEBSITE (website editor media + "open published" links)
+    // Chosen by dashboard hostname. Both dashboards use the staging website until the
+    // production release sets https://msfg.us. Move into js/env.js when it lands.
+    // ========================================
+    website: {
+      origin: WEBSITE_ORIGINS[(window.location && window.location.hostname) || ''] || '',
     },
 
     // ========================================
@@ -177,6 +194,7 @@
 
   // Freeze everything (deep enough for this structure)
   Object.freeze(CONFIG.api);
+  Object.freeze(CONFIG.website);
   Object.freeze(CONFIG.loanFolderCreator);
   Object.freeze(CONFIG.cognito);
   Object.freeze(CONFIG.refresh);

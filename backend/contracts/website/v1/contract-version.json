@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "contractVersion": "1.2.0",
+  "algorithm": "sha256",
+  "files": {
+    "README.md": "3b5783fe0439505711c1f8bb0dc6236f0fe8ffb38282e06145aef99d1c7b9805",
+    "fixtures/approved-templates.json": "c53bf3ea5e94486cc446703a3be7f693f72034d4edad5ef0cb6565ef847e6b7a",
+    "fixtures/invalid-private-field.json": "65badb6ba5747eca5520267a18742ad808f694f95a797e876ddf32cbc9e0e691",
+    "fixtures/publish-request.json": "eebc1dbb370c22c7df3abeceaa733b93f3c28d4d3311df43e89d857de626c6c2",
+    "fixtures/published.json": "b65f24d7d1559fbfc92c38f12d8827847182b372ca49360fb169f2763ece36b6",
+    "fixtures/revoked-officer.json": "a47a7ea17a900b1ed3d623d7cf402dddbe0f01880eae2ffaeeb07910dc7f5069",
+    "fixtures/rollback.json": "b65f24d7d1559fbfc92c38f12d8827847182b372ca49360fb169f2763ece36b6",
+    "fixtures/selected-draft.json": "592fb8939a127aaaea896bb22252489268391613c205c085c8b266483c6f1c66",
+    "package.json": "964c9b0371361d477fafba90905b16e694f8155bfd298780403e7136ba3c7b52",
+    "site.schema.json": "9a8e814c8cc17b53a2a9c514fde4f4c2a69c4975457c5162dce090b5bfb44d70",
+    "typegen.cjs": "87d07238941bf2766c5cdf1f43d48e6b0851d9d49c8cb35d692458e21bb1b33c",
+    "types.d.ts": "ff98cd7d35c2037bd37b55afa524bc4d1722fe95047872f2bcb709f4143b1875",
+    "validate.cjs": "fbbc3fb8c512e606792a4cfca75c600b02aa6b2cc795a33a40928cca74c86da8"
+  },
+  "sha256": "1a79b554129571b45811d53c7b2e7e4f4fb24317a0a940b9424a575a8f0e3b1a"
+}

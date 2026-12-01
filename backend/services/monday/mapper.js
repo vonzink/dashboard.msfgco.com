@@ -166,7 +166,6 @@ const FIELD_LABELS = {
   // Pre-approval full mirror fields
   next_steps: 'Next Steps / Tasks',
   special_request: 'Special Request',
-  stage: 'Stage',
   partners: 'Partners',
   coborrower_first_name: 'Co-Borrower First Name',
   coborrower_last_name: 'Co-Borrower Last Name',
@@ -208,7 +207,6 @@ const DEFAULT_TITLE_MAP = {
   'lock expiration':      'lock_expiration_date',
   'closing date':         'closing_date',
   'closing data':         'closing_date',
-  'funding date':         'funding_date',
   'prelims':              'prelims_status',
   'prelims status':       'prelims_status',
   'mini set':             'mini_set_status',
