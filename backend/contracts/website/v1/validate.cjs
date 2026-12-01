@@ -91,6 +91,24 @@ function origin(value) {
 const divisionPaths = new Set(['/veterans', '/reverse', '/investment', '/home-equity']);
 const legalPaths = new Set(['/licensing', '/privacy-notice', '/privacy-policy', '/terms', '/accessibility', '/texas-required-notice', '/nmls-consumer-access']);
 const staticPaths = new Set(['/', ...divisionPaths, ...legalPaths, '/buy', '/refinance', '/loan-officers', '/contact', '/faq', '/rates', '/resources/mortgage-glossary', '/sitemap', '/about', '/careers', '/know-your-lender']);
+// Hero variants per template (version 1.3.0). The home page has no plain top area to fall back to, so it needs one
+// active variant. Legal notices, officer profiles and the sitemap never carry heroes; the contact page
+// (template standard, by path) and the officer directory never carry heroes either.
+// Every other template allows zero to five. A page whose variants are all inactive shows its plain top area.
+const heroLimitsByTemplate = {
+  home: { min: 1, max: 5 },
+  legal: { min: 0, max: 0 },
+  'officer-profile': { min: 0, max: 0 },
+  sitemap: { min: 0, max: 0 },
+  division: { min: 0, max: 5 },
+  product: { min: 0, max: 5 },
+  program: { min: 0, max: 5 },
+  faq: { min: 0, max: 5 },
+  rates: { min: 0, max: 5 },
+  glossary: { min: 0, max: 5 },
+  'officer-directory': { min: 0, max: 0 },
+  standard: { min: 0, max: 5 },
+};
 const programs = new Set(['conventional', 'fha', 'usda', 'jumbo', 'second-home']);
 function parseSiteSnapshot(value) {
   const x = validate('SiteSnapshot', value);
@@ -140,8 +158,9 @@ function parseSiteSnapshot(value) {
     else if (validProgram) template = 'program';
     assert(p.template === template, 'route template');
     assert(profile ? p.officerId === profile.id : !Object.hasOwn(p, 'officerId'), 'profile officer');
-    if (p.path === '/') assert(p.heroVariants.length === 5, 'five home variants');
-    if (divisionPaths.has(p.path)) assert(p.heroVariants.length === 3, 'three division variants');
+    // Version 1.3.0: hero counts follow the page template, not a fixed list of paths.
+    const heroLimits = p.path === '/contact' ? { min: 0, max: 0 } : heroLimitsByTemplate[template];
+    assert(p.heroVariants.length >= heroLimits.min && p.heroVariants.length <= heroLimits.max, 'hero variant count');
     unique(p.heroVariants, h => h.id, 'hero ID'); unique(p.sections, s => s.id, 'section ID');
     imageRef(p.fallbackImage);
     for (const h of p.heroVariants) {

@@ -730,21 +730,7 @@
       "template": "standard",
       "title": "Synthetic page 7",
       "description": "Synthetic description 7",
-      "heroVariants": [
-        {
-          "id": "hero-0",
-          "active": true,
-          "headline": "Synthetic headline",
-          "description": "Synthetic description",
-          "desktopAlign": "left",
-          "mobileAlign": "center",
-          "overlayOpacity": 0.5,
-          "media": {
-            "kind": "video",
-            "name": "synthetic-v1"
-          }
-        }
-      ],
+      "heroVariants": [],
       "fallbackImage": {
         "kind": "image",
         "desktopAsset": "/media/synthetic/image.jpg",
