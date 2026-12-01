@@ -14,7 +14,7 @@ function createWebsiteCmsService({ repository, publicationStore, heroCatalog, co
     try { return await repository.transaction(operation); }
     catch (error) { if (error instanceof CmsError) throw error; fail(503, 'website_dependency_unavailable'); }
   }
-  const contentLibrary = createContentCatalog({ contentCatalog, transaction, publicationStore, now, makeId });
+  const contentLibrary = createContentCatalog({ contentCatalog, transaction, publicationStore, now, makeId, completeMerge: snapshot => library.merge(snapshot) });
   const library = createHeroLibrary({ heroCatalog, transaction, publicationStore, now, makeId, mergeContent: contentLibrary.merge });
   const merged = snapshot => library.merge(contentLibrary.merge(snapshot));
   function validationSnapshot(state, snapshot) {
