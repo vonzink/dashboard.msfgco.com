@@ -12,6 +12,7 @@
   <script data-dashboard-auth defer src="/js/config.js"></script>
   <script data-dashboard-auth defer src="/js/api-server.js"></script>
   <script defer src="/js/website-cms/content-fields.js"></script>
+  <script defer src="/js/website-cms/home-screen.js"></script>
   <script defer src="/js/website-cms/editor.js"></script>
 </head>
 <body>
@@ -24,8 +25,13 @@
   <main class="cms-shell">
     <div id="status" class="status" role="status" aria-live="polite">Loading website content…</div>
     <div id="error" class="error" role="alert" hidden></div>
-    <nav class="editor-sections" aria-label="Website editor sections"><a href="#hero-library">Hero library</a><a href="#page-workspace">Content &amp; publishing</a></nav>
-    <section id="hero-library" class="panel library-panel" aria-labelledby="library-title">
+    <section id="home-screen" class="home-screen" aria-labelledby="home-title" hidden>
+      <h2 id="home-title">Website pages</h2>
+      <p class="muted">Choose a page to edit. Each page is saved and published on its own.</p>
+      <div id="home-content"></div>
+    </section>
+    <nav id="part-nav" class="part-nav" aria-label="Website editor" hidden><button id="back-home" type="button" class="button secondary"><span aria-hidden="true">←</span> All website pages</button></nav>
+    <section id="hero-library" data-part="library" class="panel library-panel" aria-labelledby="library-title" hidden>
       <div class="panel-heading"><div><h2 id="library-title">Hero library</h2><p class="muted">Shared designs, saved as server revisions. Assign a saved version to a page when it is ready.</p></div><span id="library-count" class="badge">Loading</span></div>
       <div id="library-unavailable" class="muted" hidden>The hero library is not configured in this workspace.</div>
       <div id="library-workspace" class="library-workspace">
@@ -42,6 +48,7 @@
         </aside>
       </div>
     </section>
+    <div data-part="editor" hidden>
     <div id="page-workspace" class="workspace-heading"><h2>Content &amp; publishing</h2><p class="muted">Edit page sections, FAQs, loan officer profiles, or company contact details. Save and publish each item separately.</p></div>
     <div class="workspace-toolbar">
       <label for="page-picker">Website content <select id="page-picker" disabled><option>Loading…</option></select></label>
@@ -76,9 +83,10 @@
         <button id="preview-page-revision" type="button" class="button secondary" disabled>Preview saved content</button>
         <button id="review-publish" type="button" class="button" disabled>Review publication</button>
         <div class="publication-state"><h3>Current publication</h3><p id="publication-id">Not loaded</p><p id="adoption-status" class="muted">The website picks up a new publication on its next check, usually within a minute.</p></div>
-        <section class="publication-history" aria-labelledby="history-title"><h3 id="history-title">Publication history</h3><p class="muted">Rolling back makes an earlier publication the live website again, with all of its content, including officers and the application provider. It deletes nothing and does not change your drafts. You can publish again afterwards.</p><ol id="history-list" class="history-list"></ol><p id="history-empty" class="muted" hidden>No earlier publications are listed yet.</p></section>
       </aside>
     </div>
+    </div>
+    <section data-part="history" class="panel publication-history" aria-labelledby="history-title" hidden><h2 id="history-title">Publication history</h2><p class="muted">Rolling back makes an earlier publication the live website again, with all of its content, including officers and the application provider. It deletes nothing and does not change your drafts. You can publish again afterwards.</p><ol id="history-list" class="history-list"></ol><p id="history-empty" class="muted" hidden>No earlier publications are listed yet.</p></section>
   </main>
   <dialog id="publish-confirmation" aria-labelledby="confirmation-title" aria-describedby="confirmation-note">
     <form method="dialog"><button class="close-dialog" aria-label="Close publication review">×</button></form>

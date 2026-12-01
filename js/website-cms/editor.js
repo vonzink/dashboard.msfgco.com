@@ -3,7 +3,7 @@
 (function () {
   'use strict';
   const byId = id => document.getElementById(id);
-  const state = { history: [], pendingRollback: null, entities: [], detail: null, publication: null, selected: null, dirty: false, busy: false, pending: null, recovering: false, media: [], library: [], libraryMedia: [], artwork: [], libraryDetail: null, libraryDirty: false, libraryRevision: null, previewHeroes: [], previewDefaults: null };
+  const state = { history: [], pendingRollback: null, entities: [], detail: null, publication: null, selected: null, dirty: false, busy: false, pending: null, recovering: false, media: [], library: [], libraryMedia: [], artwork: [], libraryDetail: null, libraryDirty: false, libraryRevision: null, previewHeroes: [], previewDefaults: null, scope: 'page' };
   const form = byId('draft-form');
   const dialog = byId('publish-confirmation');
   const clone = value => JSON.parse(JSON.stringify(value));
@@ -35,6 +35,7 @@
     byId('draft-fields').disabled = state.busy || state.recovering || !hasDetail;
     byId('save-draft').disabled = state.busy || state.recovering || !hasDetail;
     byId('refresh').disabled = state.busy;
+    byId('back-home').disabled = state.busy || state.recovering;
     byId('page-picker').disabled = state.busy || state.recovering || !state.entities.length;
     byId('revision-picker').disabled = state.busy || state.recovering || !hasDetail;
     byId('review-publish').textContent = state.recovering ? 'Retry publication' : 'Review publication';
@@ -202,13 +203,14 @@
   }
   function renderEntityPicker(selectedKey) {
     const picker = byId('page-picker'); picker.replaceChildren();
-    for (const entity of state.entities) { const option = node('option', `${entity.kind === 'page' ? entity.path : entity.kind === 'officer' ? 'Officer' : 'Company'} — ${entity.title}${entity.publishedRevisionId ? '' : ' · Not published'}`); option.value = entityKey(entity); picker.append(option); }
+    // The picker lists the items of the open part: pages, loan officers or company details.
+    for (const entity of state.entities.filter(item => item.kind === state.scope)) { const option = node('option', `${entity.kind === 'page' ? entity.path : entity.kind === 'officer' ? 'Officer' : 'Company'} — ${entity.title}${entity.publishedRevisionId ? '' : ' · Not published'}`); option.value = entityKey(entity); picker.append(option); }
     if (selectedKey) picker.value = selectedKey;
   }
   async function refreshEntitySummaries() {
     const result = await request('/entities?kind=all');
     state.entities = result.entities.filter(entity => ['page', 'site', 'officer'].includes(entity.kind));
-    renderEntityPicker(state.detail ? entityKey(state.detail.entity) : undefined);
+    renderEntityPicker(state.detail ? entityKey(state.detail.entity) : undefined); renderHome();
     // Only refresh profile-reference choices. Keep unsaved fields and editor base.
     contentEditor?.updateEntities(state.entities);
   }
@@ -253,8 +255,9 @@
       state.pending = clone(result.pendingPublication); state.recovering = true;
       id = entityKey(state.pending.selections[0]); selectedId = state.pending.selections[0].revisionId;
     } else if (state.recovering) { state.pending = null; state.recovering = false; }
-    renderEntityPicker(id);
     const selected = state.entities.find(entity => entityKey(entity) === id) || state.entities.find(entity => entity.path === '/') || state.entities[0];
+    if (selected) state.scope = selected.kind;
+    renderEntityPicker(id); renderHome();
     if (!selected) { state.detail = null; state.selected = null; message('No editable website pages are available.'); return; }
     await loadPage(selected, selectedId);
   }
@@ -692,11 +695,43 @@
       if (state.dirty) await refreshEntitySummaries(); else await loadEntities(state.detail ? entityKey(state.detail.entity) : undefined);
     });
   });
+  // Screens: the first screen lists the pages; each part below opens from it and has a way back.
+  function renderHome() {
+    window.WebsiteHomeScreen.render(byId('home-content'), state.entities, { openPage: page => openPart('page', page), openPart, openHistory: () => openPart('history') });
+  }
+  function showView(name) {
+    state.view = name;
+    byId('home-screen').hidden = name !== 'home';
+    byId('part-nav').hidden = name === 'home';
+    for (const part of document.querySelectorAll('[data-part]')) part.hidden = part.dataset.part !== name;
+  }
+  function openPart(part, page) {
+    if (state.busy || state.recovering) return;
+    if (part === 'library') { showView('library'); return; }
+    if (part === 'history') { showView('history'); task(loadHistory); return; }
+    const kind = part === 'page' ? 'page' : part === 'officers' ? 'officer' : 'site';
+    const entity = page || state.entities.find(item => item.kind === kind);
+    if (!entity) { message(kind === 'officer' ? 'No loan officer profiles are available yet.' : 'This part is not available.'); return; }
+    const previous = state.scope; state.scope = kind; renderEntityPicker(entityKey(entity));
+    task(async () => {
+      try { await loadPage(entity); }
+      catch (error) { state.scope = previous; renderEntityPicker(state.detail ? entityKey(state.detail.entity) : undefined); throw error; }
+      state.pending = null; showView('editor'); message('Saved version loaded. Changes remain private until publication.');
+    });
+  }
+  byId('back-home').addEventListener('click', () => {
+    if (state.busy || state.recovering) return;
+    if ((state.dirty || state.libraryDirty) && !window.confirm('Go back to the page list and discard the unsaved changes?')) return;
+    if (state.dirty) { state.dirty = false; renderEditor(); }
+    if (state.libraryDirty && state.libraryDetail) renderLibraryEditor();
+    state.libraryDirty = false;
+    showView('home'); updateControls();
+  });
   (function renderEnvironment() {
     const origin = websiteOrigin();
     byId('environment-banner').textContent = origin
       ? `Publishing from this page updates ${origin.host}. The website picks up a new publication within about a minute.`
       : 'Publishing from this page updates the website connected to this dashboard. The website picks up a new publication within about a minute.';
   })();
-  task(async () => { await loadEntities(); await loadLibrary(); await loadHistory(); message('Ready to edit. Saved drafts stay private until you publish a selected version.'); });
+  task(async () => { await loadEntities(); showView(state.recovering ? 'editor' : 'home'); await loadLibrary(); await loadHistory(); message('Ready to edit. Saved drafts stay private until you publish a selected version.'); });
 })();
