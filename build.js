@@ -61,7 +61,7 @@ function isPassthrough(rel) {
     if (rel === 'deploy.sh') return false;
     if (rel === 'package.json') return false;
     if (rel === '.gitignore') return false;
-    if (rel === 'README.md') return false;
+    if (rel.endsWith('.md')) return false;   // README.md, CLAUDE.md: repo documents are never served
     if (rel === 'sync-scanner.sh') return false;
     return true;
   }
