@@ -8,6 +8,8 @@ const { createContentCatalog } = require('./contentCatalog');
 const { kinds, same, validateEntity, contentFor, seedPublished, replace, protect, officersMissingBlink } = require('./contentEntities');
 const copy = value => structuredClone(value);
 const idPattern = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+// The only page groups the contract's templates decide. The other groups of the first screen (main pages, company) have no source in the dashboard or the contract: those pages get null.
+const pageGroups = { legal: 'Legal', program: 'Loan programs' };
 function createWebsiteCmsService({ repository, publicationStore, heroCatalog, contentCatalog, now = () => new Date(), makeId = () => randomUUID() }) {
   if (!repository?.transaction || !publicationStore?.readCurrent) throw Error('website_adapters_required');
   async function transaction(operation) {
@@ -62,6 +64,7 @@ function createWebsiteCmsService({ repository, publicationStore, heroCatalog, co
     getHero: library.getHero,
     saveHeroRevision: library.saveHeroRevision,
     assignHero: library.assignHero,
+    addHero: library.addHero,
     async listEntities({ actor, kind = 'page' } = {}) {
       if (kind !== 'all' && !kinds.has(kind)) fail(400, 'website_entity_invalid');
       return transaction(async (state, persist) => {
@@ -76,7 +79,8 @@ function createWebsiteCmsService({ repository, publicationStore, heroCatalog, co
           const revision = state.revisions.find(row => same(row.entity, entity) && row.revisionId === head.revisionId);
           if (!revision) fail(503, 'website_editorial_state_invalid');
           const content = revision.content;
-          return { ...entity, path: entity.kind === 'page' ? content.path : entity.kind === 'officer' ? `/loan-officers/${content.slug}` : '/contact', title: entity.kind === 'page' ? content.title : entity.kind === 'officer' ? content.name : 'Company contact details', latestRevisionId: head.revisionId, publishedRevisionId: snapshot.revisions.find(row => same(row.entity, entity))?.revisionId ?? null };
+          const publishedRevisionId = snapshot.revisions.find(row => same(row.entity, entity))?.revisionId ?? null;
+          return { ...entity, path: entity.kind === 'page' ? content.path : entity.kind === 'officer' ? `/loan-officers/${content.slug}` : '/contact', title: entity.kind === 'page' ? content.title : entity.kind === 'officer' ? content.name : 'Company contact details', latestRevisionId: head.revisionId, publishedRevisionId, hasUnpublishedChanges: publishedRevisionId !== head.revisionId, ...(entity.kind === 'page' ? { template: content.template, group: pageGroups[content.template] ?? null } : {}) };
         });
         return { pendingPublication: pending?.request ? copy(pending.request) : null, entities, publication: resultFor(pointer) };
       });

@@ -22,6 +22,11 @@ function createWebsiteCmsRouter({ service, authenticate, describeUsers }) {
     if (!exactBody(req.body, ['baseRevisionId', 'slotId', 'heroId', 'heroRevisionId', 'active'])) return res.status(400).json({ error: 'website_hero_assignment_invalid' });
     return run(req => service.assignHero({ actor: actor(req), id: req.params.id, ...req.body }))(req, res, next);
   });
+  // Add one hero slot: from a library revision (heroId, heroRevisionId) or, with only the base revision, from the page's own heading and introduction.
+  router.post('/entities/page/:id/heroes', (req, res, next) => {
+    if (!exactBody(req.body, ['baseRevisionId']) && !exactBody(req.body, ['baseRevisionId', 'heroId', 'heroRevisionId'])) return res.status(400).json({ error: 'website_hero_assignment_invalid' });
+    return run(req => service.addHero({ actor: actor(req), id: req.params.id, ...req.body }))(req, res, next);
+  });
   router.post('/entities/page/:id/content-imports', (req, res, next) => {
     if (!exactBody(req.body, ['baseRevisionId'])) return res.status(400).json({ error: 'website_revision_invalid' });
     return run(req => service.importPageContent({ actor: actor(req), id: req.params.id, baseRevisionId: req.body.baseRevisionId }))(req, res, next);
