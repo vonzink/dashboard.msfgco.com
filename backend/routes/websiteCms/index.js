@@ -13,6 +13,11 @@ function createWebsiteCmsRouter({ service, authenticate, describeUsers }) {
   const actor = req => req.user?.db;
   const exactBody = (body, keys) => body && typeof body === 'object' && !Array.isArray(body) && Object.keys(body).length === keys.length && keys.every(key => Object.hasOwn(body, key));
   router.get('/hero-library', run(req => service.listHeroes({ actor: actor(req) })));
+  // Create a library hero: exact `{name, category, hero}`. The server makes the id.
+  router.post('/hero-library', (req, res, next) => {
+    if (!exactBody(req.body, ['name', 'category', 'hero'])) return res.status(400).json({ error: 'website_hero_create_invalid' });
+    return run(req => service.createHero({ actor: actor(req), ...req.body }))(req, res, next);
+  });
   router.get('/hero-library/:id', run(req => service.getHero({ actor: actor(req), id: req.params.id })));
   router.post('/hero-library/:id/revisions', (req, res, next) => {
     if (!exactBody(req.body, ['baseRevisionId', 'content'])) return res.status(400).json({ error: 'website_hero_revision_invalid' });

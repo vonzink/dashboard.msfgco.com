@@ -21,7 +21,7 @@ const { readCatalogBundle } = require('./catalogBundle');
 
 // Methods the HTTP router calls. The deferred service exposes exactly these.
 const ROUTER_METHODS = [
-  'listHeroes', 'getHero', 'saveHeroRevision', 'assignHero', 'addHero', 'importPageContent',
+  'listHeroes', 'getHero', 'createHero', 'saveHeroRevision', 'assignHero', 'addHero', 'importPageContent',
   'listEntities', 'getEntity', 'saveRevision', 'publishSelection', 'getPublication', 'rollbackPublication', 'listPublications',
 ];
 

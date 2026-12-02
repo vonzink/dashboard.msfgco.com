@@ -160,6 +160,13 @@ if (process.argv[2] === 'child-save') {
     assert.equal(assigned.latest.revisionId, assignment.revisionId);
     assert.equal(assigned.latest.content.heroVariants[0].headline, 'Original library content');
     assert.equal((await publicationStore.readPointer()).generation, 2);
+    // A created hero is stored in the same two tables and survives a new service and a second initialization.
+    const made = await resumed.createHero({ actor: editor, name: 'Created in MySQL', category: 'Seasonal', hero: { ...structuredClone(first.latest.content.hero), headline: 'Created headline' } });
+    const again = create();
+    assert.deepEqual(await again.initializeHeroLibrary(), { initialized: 0 });
+    assert.equal((await again.getHero({ actor: editor, id: made.id })).latest.content.hero.headline, 'Created headline');
+    assert.deepEqual((await again.listHeroes({ actor: editor })).heroes.map(item => item.id), [first.id, made.id]);
+    await assert.rejects(makeRepo().transaction(state => { state.heroLatest = state.heroLatest.filter(row => row.id !== made.id); }), status(409));
     await assert.rejects(makeRepo().transaction(state => { state.heroRevisions[0].content.name = 'Mutated'; }), status(409));
     await assert.rejects(makeRepo().transaction(state => { state.heroLatest.pop(); }), status(409));
     const before = await makeRepo().transaction(state => structuredClone(state));
