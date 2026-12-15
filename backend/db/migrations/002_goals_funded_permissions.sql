@@ -76,16 +76,29 @@ CREATE TABLE IF NOT EXISTS processor_lo_assignments (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- ========================================
--- 3. DROP OLD GOALS TABLE (if exists)
--- We're replacing with new structure
+-- 3. DROP OLD GOALS TABLE (old shape only)
+-- We're replacing with new structure. Drop only the pre-002 shape (no
+-- `category` column): an unconditional drop emptied the live table at boot.
 -- ========================================
-DROP TABLE IF EXISTS goals;
+SET @old_shape = (
+    SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES t
+    WHERE t.TABLE_SCHEMA = DATABASE() AND t.TABLE_NAME = 'goals'
+    AND NOT EXISTS (
+        SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS c
+        WHERE c.TABLE_SCHEMA = DATABASE() AND c.TABLE_NAME = 'goals'
+        AND c.COLUMN_NAME = 'category'
+    )
+);
+SET @sql = IF(@old_shape > 0, 'DROP TABLE goals', 'SELECT 1');
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
 
 -- ========================================
 -- 4. NEW GOALS TABLE
 -- Supports calculated (units, total_amount) and activity goals
 -- ========================================
-CREATE TABLE goals (
+CREATE TABLE IF NOT EXISTS goals (
     id INT AUTO_INCREMENT PRIMARY KEY,
     user_id INT NOT NULL,
     

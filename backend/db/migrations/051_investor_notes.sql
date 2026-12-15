@@ -1,10 +1,23 @@
 -- Migration 051: Add notes table for investors
 -- Date: 2026-04-10
 -- Note: DROP first because an older incompatible investor_notes table may exist
+-- Drop only that old shape (no content column); the current table is kept.
 
-DROP TABLE IF EXISTS investor_notes;
+SET @old_shape = (
+    SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES t
+    WHERE t.TABLE_SCHEMA = DATABASE() AND t.TABLE_NAME = 'investor_notes'
+    AND NOT EXISTS (
+        SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS c
+        WHERE c.TABLE_SCHEMA = DATABASE() AND c.TABLE_NAME = 'investor_notes'
+        AND c.COLUMN_NAME = 'content'
+    )
+);
+SET @sql = IF(@old_shape > 0, 'DROP TABLE investor_notes', 'SELECT 1');
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
 
-CREATE TABLE investor_notes (
+CREATE TABLE IF NOT EXISTS investor_notes (
     id INT AUTO_INCREMENT PRIMARY KEY,
     investor_id INT NOT NULL,
     author_id INT NULL,

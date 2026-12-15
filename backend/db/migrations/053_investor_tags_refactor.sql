@@ -1,8 +1,21 @@
 -- Migration 053: Refactor investor note tags to use a managed tags table
 -- Date: 2026-04-10
 
--- Drop old string-based tags table
-DROP TABLE IF EXISTS investor_note_tags;
+-- Drop old string-based tags table (old shape only: no tag_id column).
+-- An unconditional drop emptied the live junction table at boot.
+SET @old_shape = (
+    SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES t
+    WHERE t.TABLE_SCHEMA = DATABASE() AND t.TABLE_NAME = 'investor_note_tags'
+    AND NOT EXISTS (
+        SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS c
+        WHERE c.TABLE_SCHEMA = DATABASE() AND c.TABLE_NAME = 'investor_note_tags'
+        AND c.COLUMN_NAME = 'tag_id'
+    )
+);
+SET @sql = IF(@old_shape > 0, 'DROP TABLE investor_note_tags', 'SELECT 1');
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
 
 -- Managed tags (like chat_tags)
 CREATE TABLE IF NOT EXISTS investor_tags (

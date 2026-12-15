@@ -267,6 +267,10 @@ function isLegacyBestEffortMigration(fileName) {
   return Boolean(match) && Number(match[1]) <= LEGACY_MIGRATION_MAX_ORDINAL;
 }
 
+/**
+ * Run one numbered migration file. Returns true when every statement ran,
+ * false when a legacy file failed and the failure was tolerated.
+ */
 async function executeNumberedMigration(
   connection,
   filePath,
@@ -279,13 +283,28 @@ async function executeNumberedMigration(
       intendedDatabase,
       migrationLogger,
     });
+    return true;
   } catch (error) {
     if (!isLegacyBestEffortMigration(file)) throw error;
     migrationLogger.warn(
       { code: error?.code || 'UNKNOWN', file },
       'Legacy migration failed; continuing at the compatibility boundary',
     );
+    return false;
   }
+}
+
+// Ledger of numbered migration files that ran to completion. A recorded file
+// is not run again, so a migration's data changes happen once, not at every boot.
+const MIGRATION_LEDGER_DDL = `CREATE TABLE IF NOT EXISTS schema_migrations (
+  name VARCHAR(255) NOT NULL PRIMARY KEY,
+  applied_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`;
+
+async function appliedMigrationNames(connection) {
+  await connection.query(MIGRATION_LEDGER_DDL);
+  const [rows] = await connection.query('SELECT name FROM schema_migrations');
+  return new Set((rows || []).map(row => rowValue(row, 'name', 'NAME')));
 }
 
 function rowValue(row, lowerName, upperName) {
@@ -345,26 +364,34 @@ async function runMigrations({
       migrationLogger.info('Main schema applied');
     }
 
-    // ── 2. Run numbered migration files in order ───────────────
+    // ── 2. Run pending numbered migration files in order ───────
     const migrationsDir = pathModule.join(__dirname, 'migrations');
     if (fileSystem.existsSync(migrationsDir)) {
       const files = fileSystem
         .readdirSync(migrationsDir)
         .filter(file => file.endsWith('.sql'))
         .sort();
+      const applied = await appliedMigrationNames(connection);
+      let appliedNow = 0;
 
       for (const file of files) {
+        if (applied.has(file)) continue;
         const filePath = pathModule.join(migrationsDir, file);
         migrationLogger.info({ file }, 'Running migration');
-        await executeNumberedMigration(connection, filePath, {
+        const completed = await executeNumberedMigration(connection, filePath, {
           fileSystem,
           intendedDatabase,
           migrationLogger,
         });
+        if (completed) {
+          await connection.query('INSERT INTO schema_migrations (name) VALUES (?)', [file]);
+          appliedNow += 1;
+        }
       }
-      if (files.length > 0) {
-        migrationLogger.info({ count: files.length }, 'Migration files applied');
-      }
+      migrationLogger.info(
+        { appliedNow, alreadyApplied: files.filter(file => applied.has(file)).length },
+        'Migration files checked',
+      );
     }
 
     migrationLogger.info('Migrations completed');
