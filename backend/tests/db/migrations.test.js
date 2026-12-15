@@ -2,10 +2,13 @@ import { createRequire } from 'node:module';
 import { describe, expect, it, vi } from 'vitest';
 
 const require = createRequire(import.meta.url);
+const fs = require('node:fs');
+const path = require('node:path');
 const {
   executeNumberedMigration,
   executeSqlFile,
   executeSqlStatements,
+  runMigrations,
   splitSqlStatements,
 } = require('../../db/migrations');
 
@@ -342,5 +345,97 @@ describe('migration execution', () => {
     })).resolves.toBeUndefined();
     expect(fresh.query).toHaveBeenCalledTimes(3);
     expect(rerun.query).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe('migration ledger', () => {
+  function fakeDatabase({ ledger = [], failingStatements = [] } = {}) {
+    const recorded = [...ledger];
+    const executed = [];
+    const connection = {
+      release: vi.fn(),
+      async query(sql, params) {
+        if (sql === 'SELECT DATABASE() AS database_name') return [[{ database_name: 'ledger_test' }]];
+        if (sql === 'SELECT name FROM schema_migrations') {
+          return [recorded.map(name => ({ name }))];
+        }
+        if (sql.startsWith('INSERT INTO schema_migrations')) {
+          recorded.push(params[0]);
+          return [{}];
+        }
+        if (failingStatements.includes(sql)) throw migrationError('ER_FK_CANNOT_DROP_PARENT');
+        executed.push(sql);
+        return [[]];
+      },
+    };
+    return {
+      connection,
+      recorded,
+      executed,
+      connectionPool: { getConnection: async () => connection },
+    };
+  }
+
+  const files = {
+    '050_legacy_ok.sql': 'SELECT legacy_ok;',
+    '051_legacy_fails.sql': 'SELECT legacy_fails;',
+    '099_strict_ok.sql': 'SELECT strict_ok;',
+  };
+  const fileSystem = {
+    existsSync: filePath => filePath.endsWith('DATABASE_SCHEMA.sql') || filePath.endsWith('migrations'),
+    readdirSync: () => Object.keys(files).reverse(),
+    readFileSync: filePath => (filePath.endsWith('DATABASE_SCHEMA.sql')
+      ? 'SELECT schema;'
+      : files[path.basename(filePath)]),
+  };
+
+  it('runs pending files in order and records only the files that completed', async () => {
+    const database = fakeDatabase({ failingStatements: ['SELECT legacy_fails'] });
+
+    await runMigrations({ connectionPool: database.connectionPool, fileSystem, migrationLogger: quietLogger });
+
+    expect(database.executed.filter(sql => sql.startsWith('SELECT '))).toEqual([
+      'SELECT schema',
+      'SELECT legacy_ok',
+      'SELECT strict_ok',
+    ]);
+    expect(database.executed.some(sql => /CREATE TABLE IF NOT EXISTS schema_migrations/.test(sql)))
+      .toBe(true);
+    expect(database.recorded).toEqual(['050_legacy_ok.sql', '099_strict_ok.sql']);
+    expect(database.connection.release).toHaveBeenCalledOnce();
+  });
+
+  it('does not run a recorded file again, and retries a legacy file that failed', async () => {
+    const database = fakeDatabase({
+      ledger: ['050_legacy_ok.sql', '099_strict_ok.sql'],
+      failingStatements: ['SELECT legacy_fails'],
+    });
+
+    await runMigrations({ connectionPool: database.connectionPool, fileSystem, migrationLogger: quietLogger });
+
+    expect(database.executed.filter(sql => sql.startsWith('SELECT '))).toEqual(['SELECT schema']);
+    expect(database.recorded).toEqual(['050_legacy_ok.sql', '099_strict_ok.sql']);
+  });
+
+  it('does not record a strict file that fails, and stops the boot', async () => {
+    const database = fakeDatabase({ failingStatements: ['SELECT strict_ok'] });
+
+    await expect(runMigrations({
+      connectionPool: database.connectionPool,
+      fileSystem,
+      migrationLogger: quietLogger,
+    })).rejects.toMatchObject({ code: 'ER_FK_CANNOT_DROP_PARENT' });
+    expect(database.recorded).toEqual(['050_legacy_ok.sql', '051_legacy_fails.sql']);
+    expect(database.connection.release).toHaveBeenCalledOnce();
+  });
+});
+
+describe('migration files', () => {
+  const migrationsDir = path.join(__dirname, '../../db/migrations');
+  const migrationFiles = fs.readdirSync(migrationsDir).filter(file => file.endsWith('.sql'));
+
+  it.each(migrationFiles)('%s has no unconditional DROP TABLE', file => {
+    const statements = splitSqlStatements(fs.readFileSync(path.join(migrationsDir, file), 'utf8'));
+    expect(statements.filter(statement => /^DROP\s+TABLE\b/i.test(statement))).toEqual([]);
   });
 });
