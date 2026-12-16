@@ -1,8 +1,9 @@
 // Admin Settings — extracted from Calculators/Admin Settings/admin-settings.html
 // (audit §2.1). Behavior is byte-identical to the previous inline <script>;
 // the same IIFE wrapper is preserved, the same window.* exports are kept
-// (deleteInvestorDoc, registerWebhook, unregisterWebhook) because dynamically-
-// generated HTML in this file contains onclick="..." attributes that call them.
+// (deleteInvestorDoc) because dynamically-generated HTML in this file contains
+// onclick="..." attributes that call them. The Monday webhook exports were
+// removed with the webhook receiver (2026-12-16).
 //
 // Loaded by Calculators/Admin Settings/admin-settings.html via a single
 // <script src="/js/admin/admin-settings.js?v=..."></script> tag.
@@ -3049,7 +3050,6 @@ ${qrPanel}
     loadMondayTokenStatus();
     loadMondaySyncHistory();
     loadMondayDisplayConfig();
-    loadMondayWebhooks();
   }
 
   // ── Token Management ──
@@ -3565,7 +3565,7 @@ ${qrPanel}
     return Math.floor(s / 86400) + 'd ago';
   }
 
-  /** Refresh setup-flow checklist in the sticky header (token / boards / mappings / webhooks). */
+  /** Refresh setup-flow checklist in the sticky header (token / boards / mappings). */
   async function refreshSetupFlow() {
     const flow = document.getElementById('mondaySetupFlow');
     if (!flow) return;
@@ -3589,9 +3589,6 @@ ${qrPanel}
         } catch (e) {}
       }
       mark('mappings', hasMapping);
-      // Webhooks
-      const anyWebhook = boards.some(b => b.webhook_id);
-      mark('webhooks', anyWebhook);
     } catch (e) { /* silent — best-effort indicator */ }
   }
 
@@ -3641,67 +3638,6 @@ ${qrPanel}
   document.querySelectorAll('.admin-tab[data-tab="integrations"]').forEach(tab => {
     tab.addEventListener('click', () => { refreshHeaderSyncStatus(); refreshSetupFlow(); });
   });
-
-  // ── Webhook Management ──
-  async function loadMondayWebhooks() {
-    const tbody = document.getElementById('mondayWebhooksBody');
-    if (!tbody) return;
-
-    try {
-      const data = await api('/monday/boards');
-      if (!data || !data.boards) return;
-
-      const sectionLabels = { pipeline: 'Pipeline', pre_approvals: 'Pre-Approvals', funded_loans: 'Funded Loans' };
-
-      tbody.innerHTML = data.boards.map(b => {
-        const hasWebhook = !!b.webhook_id;
-        const statusHtml = hasWebhook
-          ? '<span style="color:#2e7d32; font-weight:600;"><i class="fas fa-check-circle"></i> Active</span>'
-          : '<span style="color:#666;"><i class="fas fa-minus-circle"></i> Not enabled</span>';
-        const actionHtml = hasWebhook
-          ? `<button class="btn btn-secondary btn-sm" onclick="unregisterWebhook('${b.board_id}')"><i class="fas fa-unlink"></i> Disable</button>`
-          : `<button class="btn btn-primary btn-sm" onclick="registerWebhook('${b.board_id}')"><i class="fas fa-bolt"></i> Enable</button>`;
-        return '<tr>' +
-          '<td>' + escHtml(b.board_name || b.board_id) + '</td>' +
-          '<td>' + (sectionLabels[b.target_section] || b.target_section) + '</td>' +
-          '<td>' + statusHtml + '</td>' +
-          '<td>' + actionHtml + '</td>' +
-          '</tr>';
-      }).join('');
-
-      if (data.boards.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="4" style="text-align:center; padding:20px; color:#999;">No boards registered. Add a board first.</td></tr>';
-      }
-    } catch (e) {
-      tbody.innerHTML = '<tr><td colspan="4" style="text-align:center; padding:20px; color:#e74c3c;">Could not load webhook status.</td></tr>';
-    }
-  }
-
-  window.registerWebhook = async function(boardId) {
-    try {
-      const result = await api('/monday/webhooks/register', {
-        method: 'POST',
-        body: JSON.stringify({ boardId }),
-      });
-      if (result) {
-        loadMondayWebhooks();
-      }
-    } catch (e) {
-      alert('Failed to enable webhook: ' + e.message);
-    }
-  };
-
-  window.unregisterWebhook = async function(boardId) {
-    if (!confirm('Disable real-time webhook for this board?')) return;
-    try {
-      const result = await api('/monday/webhooks/' + boardId, { method: 'DELETE' });
-      if (result) {
-        loadMondayWebhooks();
-      }
-    } catch (e) {
-      alert('Failed to disable webhook: ' + e.message);
-    }
-  };
 
   /* ═══════════════════════════════════════
      PROCESSORS TAB
