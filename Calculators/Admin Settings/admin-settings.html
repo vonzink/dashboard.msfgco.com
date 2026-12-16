@@ -1053,7 +1053,6 @@
         <div class="monday-setup-step" data-step="token"><span class="monday-step-num">1</span> API Token</div>
         <div class="monday-setup-step" data-step="boards"><span class="monday-step-num">2</span> Boards</div>
         <div class="monday-setup-step" data-step="mappings"><span class="monday-step-num">3</span> Mappings</div>
-        <div class="monday-setup-step" data-step="webhooks"><span class="monday-step-num">4</span> Webhooks</div>
       </div>
       <div class="monday-header-sync">
         <span id="mondayHeaderSyncStatus" class="monday-header-sync-status">Last sync: <em>checking…</em></span>
@@ -1191,31 +1190,6 @@
       <button id="mondaySaveDisplayBtnPA" style="display:none;"></button>
       <div id="mondayDisplayConfigFL" style="display:none;"></div>
       <button id="mondaySaveDisplayBtnFL" style="display:none;"></button>
-    </div>
-
-    <!-- Webhooks -->
-    <div class="monday-section">
-      <div class="toolbar">
-        <h3 style="margin:0; font-size:16px; color:#104547;">
-          <i class="fas fa-bolt"></i> Real-Time Webhooks
-        </h3>
-      </div>
-      <p style="font-size:13px; color:#666; margin:0 0 8px;">
-        Enable webhooks for real-time sync. When items change on Monday.com, the dashboard updates automatically.
-      </p>
-      <table class="admin-table" id="mondayWebhooksTable">
-        <thead>
-          <tr>
-            <th>Board</th>
-            <th>Section</th>
-            <th>Webhook Status</th>
-            <th style="width:140px;">Actions</th>
-          </tr>
-        </thead>
-        <tbody id="mondayWebhooksBody">
-          <tr><td colspan="4" class="state-msg"><i class="fas fa-spinner fa-spin"></i><p>Loading...</p></td></tr>
-        </tbody>
-      </table>
     </div>
 
     <!-- Sync Controls -->
