@@ -2,7 +2,21 @@
 const express = require('express');
 const router = express.Router();
 const { requireAdmin } = require('../../middleware/userContext');
+const { investorPrimaryAe, validate } = require('../../validation/schemas');
 const Investor = require('../../models/Investor');
+
+// PUT /api/investors/:id/primary-ae — primary AE contact (MySQL-only).
+// Temporary: L2 moves the AE to the Suite and removes this route.
+router.put('/:id/primary-ae', requireAdmin, validate(investorPrimaryAe), async (req, res, next) => {
+  try {
+    if (!/^\d+$/.test(req.params.id)) {
+      return res.status(404).json({ error: 'Investor not found' });
+    }
+    const row = await Investor.updatePrimaryAe(Number(req.params.id), req.body);
+    if (!row) return res.status(404).json({ error: 'Investor not found' });
+    res.json(row);
+  } catch (error) { next(error); }
+});
 
 // PUT /api/investors/:id/aes — additional Account Executives (beyond the primary)
 router.put('/:id/aes', requireAdmin, async (req, res, next) => {

@@ -2042,9 +2042,12 @@ ${qrPanel}
   function setInvestorChildEditorsVisible(visible) {
     const display = visible ? '' : 'none';
     document.querySelectorAll('#invProfileTabs .profile-tab:not([data-inv-tab="inv-basic"])').forEach(t => { t.style.display = display; });
-    ['invLogoControls', 'invAePhotoRow', 'invAesGroup'].forEach(id => {
+    ['invLogoControls', 'invAePhotoRow', 'invAesGroup', 'invPrimaryAeSaveGroup'].forEach(id => {
       const el = document.getElementById(id);
       if (el) el.style.display = display;
+    });
+    ['invEditAeName', 'invEditAeEmail', 'invEditAePhone'].forEach(id => {
+      document.getElementById(id).disabled = !visible;
     });
     document.getElementById('invLogoContainer').style.pointerEvents = visible ? '' : 'none';
   }
@@ -2231,6 +2234,24 @@ ${qrPanel}
     });
     container.appendChild(row);
   }
+
+  // Primary AE contact (MySQL-only). Temporary: L2 moves it to the Suite.
+  document.getElementById('invPrimaryAeSaveBtn').addEventListener('click', async () => {
+    if (!currentInvestorId) return;
+    try {
+      await api('/investors/' + currentInvestorId + '/primary-ae', {
+        method: 'PUT',
+        body: JSON.stringify({
+          account_executive_name: document.getElementById('invEditAeName').value.trim() || null,
+          account_executive_email: document.getElementById('invEditAeEmail').value.trim() || null,
+          account_executive_mobile: document.getElementById('invEditAePhone').value.trim() || null,
+        }),
+      });
+      alert('Primary AE saved!');
+    } catch (err) {
+      alert('Error: ' + err.message);
+    }
+  });
 
   document.getElementById('invAddAeBtn').addEventListener('click', () => addAeRow());
 

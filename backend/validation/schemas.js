@@ -362,6 +362,17 @@ const calendarEventUpdate = calendarEvent.partial().refine(
   { message: 'At least one field is required' }
 );
 
+// ── Investor primary AE (L2 removes this with the dashboard editor) ──
+const investorPrimaryAe = z.object({
+  account_executive_name: optionalString(200),
+  account_executive_email: z.string().trim().max(200).email().optional().nullable(),
+  account_executive_mobile: optionalString(50),
+  account_executive_address: optionalString(500),
+}).strict().refine(
+  data => Object.keys(data).length > 0,
+  { message: 'At least one field is required' }
+);
+
 // ── Monday Board Update ─────────────────────
 const mondayBoardUpdate = z.object({
   boardName: optionalString(200),
@@ -567,6 +578,7 @@ module.exports = {
   calendarSyncRun,
   task,
   taskUpdate,
+  investorPrimaryAe,
   mondayBoardUpdate,
   userUpdate,
   contentGenerate,

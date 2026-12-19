@@ -273,6 +273,73 @@ describe('investors routes: core fields from the Suite, child rows from MySQL', 
       expect(db.query).not.toHaveBeenCalled();
     });
 
+    describe('PUT /:id/primary-ae (temporary until L2)', () => {
+      function aeDb({ affected = 1 } = {}) {
+        db.query.mockImplementation(async (sql) => {
+          if (/^UPDATE investors SET/.test(sql)) return [{ affectedRows: affected }];
+          if (/SELECT id, account_executive_name/.test(sql)) {
+            return [[{ id: 7, account_executive_name: 'New AE', account_executive_email: 'n@x.test', account_executive_mobile: null, account_executive_address: null }]];
+          }
+          throw new Error('unexpected SQL: ' + sql);
+        });
+      }
+
+      it('admin: 200 and the row is updated with only the AE columns', async () => {
+        role = 'admin';
+        aeDb();
+        const res = await request(app, 'PUT', '/api/investors/7/primary-ae', {
+          account_executive_name: 'New AE', account_executive_email: 'n@x.test',
+        });
+        expect(res.status).toBe(200);
+        expect(res.json).toMatchObject({ id: 7, account_executive_name: 'New AE' });
+        const [sql, params] = db.query.mock.calls[0];
+        expect(sql).toMatch(/^UPDATE investors SET account_executive_name = \?, account_executive_email = \?, updated_at = NOW\(\) WHERE id = \?/);
+        expect(params).toEqual(['New AE', 'n@x.test', 7]);
+      });
+
+      it('non-admin (manager, employee): 403', async () => {
+        for (const r of ['manager', 'employee']) {
+          role = r;
+          aeDb();
+          const res = await request(app, 'PUT', '/api/investors/7/primary-ae', { account_executive_name: 'x' });
+          expect(res.status).toBe(403);
+        }
+        expect(db.query).not.toHaveBeenCalled();
+      });
+
+      it('400 for an unknown field, a core field (name, is_active), an empty body and a bad email', async () => {
+        role = 'admin';
+        aeDb();
+        for (const body of [
+          { account_executive_name: 'x', bogus: 1 },
+          { name: 'Hacked' },
+          { account_executive_name: 'x', is_active: 0 },
+          {},
+          { account_executive_email: 'not-an-email' },
+        ]) {
+          const res = await request(app, 'PUT', '/api/investors/7/primary-ae', body);
+          expect(res.status, JSON.stringify(body)).toBe(400);
+        }
+        expect(db.query).not.toHaveBeenCalled();
+      });
+
+      it('404 for an unknown id', async () => {
+        role = 'admin';
+        aeDb({ affected: 0 });
+        let res = await request(app, 'PUT', '/api/investors/999/primary-ae', { account_executive_name: 'x' });
+        expect(res.status).toBe(404);
+        res = await request(app, 'PUT', '/api/investors/abc/primary-ae', { account_executive_name: 'x' });
+        expect(res.status).toBe(404);
+      });
+
+      it('accepts null to clear a field', async () => {
+        role = 'admin';
+        aeDb();
+        const res = await request(app, 'PUT', '/api/investors/7/primary-ae', { account_executive_mobile: null });
+        expect(res.status).toBe(200);
+      });
+    });
+
     it('keeps the child editors: PUT /:id/team still works against MySQL', async () => {
       role = 'admin';
       db.query.mockImplementation(async (sql) => {

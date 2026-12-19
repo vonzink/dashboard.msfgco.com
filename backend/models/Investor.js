@@ -9,6 +9,7 @@
  * Route handlers call these methods instead of writing raw SQL.
  */
 const db = require('../db/connection');
+const { buildUpdate } = require('../utils/queryBuilder');
 
 // Core lender fields (name, toggles, notes, is_active ...) are owned by the
 // Suite. The investors row here keeps only the id the child rows point to, the
@@ -76,6 +77,25 @@ async function findDetailById(id) {
 // ============================================================
 // Sub-resources — team, lender IDs, clauses, links, turn times
 // ============================================================
+
+const PRIMARY_AE_FIELDS = [
+  'account_executive_name', 'account_executive_email',
+  'account_executive_mobile', 'account_executive_address',
+];
+
+/**
+ * Update the primary AE contact (MySQL-only, not in the Suite).
+ * Temporary: L2 moves the AE to the Suite and removes this.
+ * @returns {Promise<object|null>} the AE fields, or null when the id is unknown
+ */
+async function updatePrimaryAe(investorId, data) {
+  const q = buildUpdate('investors', PRIMARY_AE_FIELDS, data, { clause: 'id = ?', values: [investorId] });
+  if (!q) return null;
+  const [result] = await db.query(q.sql, q.values);
+  if (result && result.affectedRows === 0) return null;
+  const [rows] = await db.query(`SELECT id, ${PRIMARY_AE_FIELDS.join(', ')} FROM investors WHERE id = ?`, [investorId]);
+  return rows[0] || null;
+}
 
 async function saveAes(investorId, aes) {
   await db.query('DELETE FROM investor_aes WHERE investor_id = ?', [investorId]);
@@ -366,6 +386,7 @@ module.exports = {
   findListExtras,
   findDetailById,
   // Sub-resources
+  updatePrimaryAe,
   saveAes,
   saveTeam,
   saveLenderIds,
