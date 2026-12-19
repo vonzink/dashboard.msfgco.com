@@ -4,6 +4,13 @@ const router = express.Router();
 const { isAdmin, getDbUser, getUserId } = require('../../middleware/userContext');
 const Investor = require('../../models/Investor');
 
+// Notes belong to a MySQL investors row: a non-numeric id (for example a
+// Suite lender key) is not a note owner.
+router.param('id', (req, res, next, id) => {
+  if (!/^\d+$/.test(id)) return res.status(404).json({ error: 'Investor not found' });
+  next();
+});
+
 // GET /api/investors/:id/notes
 router.get('/:id/notes', async (req, res, next) => {
   try {

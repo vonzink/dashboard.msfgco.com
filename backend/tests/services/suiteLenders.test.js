@@ -138,12 +138,28 @@ describe('getLenders', () => {
     expect(globalThis.fetch).toHaveBeenCalledTimes(2);
   });
 
-  it('does not cache a failure', async () => {
+  it('caches a failure for 10 seconds, then retries', async () => {
+    vi.useFakeTimers();
     globalThis.fetch = vi.fn()
       .mockRejectedValueOnce(new Error('boom'))
       .mockResolvedValueOnce(okResponse([lender()]));
     await expect(getLenders()).rejects.toBeInstanceOf(SuiteLendersError);
+    vi.advanceTimersByTime(9_000);
+    await expect(getLenders()).rejects.toBeInstanceOf(SuiteLendersError);
+    expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(2_000);
     await expect(getLenders()).resolves.toHaveLength(1);
+    expect(globalThis.fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('shares one fetch between concurrent calls', async () => {
+    let release;
+    globalThis.fetch = vi.fn().mockReturnValue(new Promise((r) => { release = r; }));
+    const a = getLenders();
+    const b = getLenders();
+    release(okResponse([lender()]));
+    await expect(Promise.all([a, b])).resolves.toHaveLength(2);
+    expect(globalThis.fetch).toHaveBeenCalledTimes(1);
   });
 
   it('throws a clear error when the base URL or key is not configured', async () => {

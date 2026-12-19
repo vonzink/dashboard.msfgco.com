@@ -13,7 +13,20 @@
  */
 const logger = require('../lib/logger');
 
+// Warn once at load when the Suite client is not configured (never log values).
+{
+  const { baseUrl, apiKey } = (() => ({
+    baseUrl: (process.env.SUITE_API_BASE_URL || '').trim(),
+    apiKey: (process.env.SUITE_PARTNER_API_KEY || '').trim(),
+  }))();
+  if (!baseUrl || !apiKey) {
+    logger.warn({ baseUrlSet: !!baseUrl, apiKeySet: !!apiKey },
+      'SUITE_API_BASE_URL / SUITE_PARTNER_API_KEY not set: GET /api/investors will answer 502');
+  }
+}
+
 const CACHE_TTL_MS = 60 * 1000;
+const FAILURE_TTL_MS = 10 * 1000;
 const TIMEOUT_MS = 5000;
 
 /** Suite program code -> dashboard `investors` toggle column. */
@@ -56,10 +69,14 @@ class SuiteLendersError extends Error {
   }
 }
 
-let cache = null; // { at: number, lenders: object[] }
+let cache = null;     // { at: number, lenders: object[] }
+let failure = null;   // { at: number, error: SuiteLendersError }
+let inflight = null;  // Promise shared by concurrent cache misses
 
 function clearCache() {
   cache = null;
+  failure = null;
+  inflight = null;
 }
 
 function config() {
@@ -108,17 +125,32 @@ async function fetchLenders() {
   return body.data;
 }
 
-/** All lenders of the MSFG org (active and inactive), cached 60 s. */
+/**
+ * All lenders of the MSFG org (active and inactive), cached 60 s.
+ * Concurrent cache misses share one fetch. A failure is remembered for 10 s so
+ * a Suite outage does not make every request wait for the 5 s time-out.
+ */
 async function getLenders() {
-  if (cache && Date.now() - cache.at < CACHE_TTL_MS) return cache.lenders;
-  try {
-    const lenders = await fetchLenders();
-    cache = { at: Date.now(), lenders };
-    return lenders;
-  } catch (err) {
-    logger.error({ err: err.message }, 'Suite lenders read failed');
-    throw err;
-  }
+  const now = Date.now();
+  if (cache && now - cache.at < CACHE_TTL_MS) return cache.lenders;
+  if (failure && now - failure.at < FAILURE_TTL_MS) throw failure.error;
+  if (inflight) return inflight;
+
+  inflight = (async () => {
+    try {
+      const lenders = await fetchLenders();
+      cache = { at: Date.now(), lenders };
+      failure = null;
+      return lenders;
+    } catch (err) {
+      logger.error({ err: err.message }, 'Suite lenders read failed');
+      failure = { at: Date.now(), error: err };
+      throw err;
+    } finally {
+      inflight = null;
+    }
+  })();
+  return inflight;
 }
 
 /**
@@ -127,7 +159,9 @@ async function getLenders() {
  *
  * Toggle value format (as the MySQL TINYINT(1) columns return it):
  *   YES -> 1, NO -> 0, UNKNOWN or program absent -> null.
- * is_active: 1 / 0. max_comp: string (VARCHAR in MySQL), null when unset.
+ * is_active: 1 / 0. max_comp: string of the number the Suite sends (the MySQL
+ * column is DECIMAL(10,2), so the old value looked like "2750.00"; the Suite gives
+ * "2750"; readers use Number()), null when unset.
  * customToggles: [{ investor_id, id, label, enabled (1/0), sort_order }]
  * (YES = enabled; `id` is null because the Suite rows are not dashboard rows).
  */

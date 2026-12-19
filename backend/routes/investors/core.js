@@ -22,7 +22,6 @@ function suiteUnavailable(res, err) {
   return res.status(502).json({
     error: 'Lender data is temporarily unavailable. Please try again in a minute.',
     code: 'SUITE_LENDERS_UNAVAILABLE',
-    detail: err.message,
   });
 }
 

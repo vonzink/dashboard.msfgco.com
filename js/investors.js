@@ -481,8 +481,17 @@ const Investors = {
       '</div>';
 
     // Delegate note binding to InvestorNotes
-    const investorId = investor.id || this.currentInvestorId;
-    InvestorNotes.bindNoteControls(investorId);
+    // A Suite-only lender has no MySQL row (id null); notes need that row.
+    if (investor.id == null) {
+      const addBox = document.getElementById('investorNewNoteInput')?.closest('.pa-notes-add');
+      if (addBox) addBox.style.display = 'none';
+      const tagsBtn = document.getElementById('investorManageTagsBtn');
+      if (tagsBtn) tagsBtn.style.display = 'none';
+      const list = document.getElementById('investorNotesContainer');
+      if (list) list.innerHTML = '<div style="text-align:center;padding:1rem;color:var(--text-secondary);">Notes are available after the lender is linked.</div>';
+      return;
+    }
+    InvestorNotes.bindNoteControls(investor.id);
   },
 
   _formatFileSize(bytes) { return Utils.formatFileSize(bytes); },

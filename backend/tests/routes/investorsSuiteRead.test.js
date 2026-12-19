@@ -14,6 +14,7 @@ const touched = [
 const originals = new Map([dbPath, s3Path, loggerPath].map((p) => [p, require.cache[p]]));
 
 const db = { query: vi.fn() };
+const logger = { error: vi.fn(), warn: vi.fn(), info: vi.fn() };
 
 function stub(path, exports) {
   require.cache[path] = { id: path, filename: path, loaded: true, exports };
@@ -81,7 +82,8 @@ describe('investors routes: core fields from the Suite, child rows from MySQL', 
       BUCKETS: { media: 'media' },
       resolveUrl: async (_b, v) => (v ? `signed:${v}` : null),
     });
-    stub(loggerPath, { error: vi.fn(), warn: vi.fn(), info: vi.fn() });
+    logger.error.mockReset();
+    stub(loggerPath, logger);
     touched.forEach((p) => delete require.cache[p]);
 
     process.env.SUITE_API_BASE_URL = 'https://suite.example';
@@ -186,14 +188,16 @@ describe('investors routes: core fields from the Suite, child rows from MySQL', 
       globalThis.fetch = vi.fn().mockRejectedValue(err);
       const res = await request(app, 'GET', '/api/investors');
       expect(res.status).toBe(502);
-      expect(res.json.detail).toMatch(/timed out/);
+      expect(res.json.detail).toBeUndefined();
+      expect(logger.error).toHaveBeenCalledWith(expect.objectContaining({ err: expect.stringMatching(/timed out/) }), expect.any(String));
     });
 
     it('answers 502 on a Suite 403 (key without scope)', async () => {
       globalThis.fetch = vi.fn().mockResolvedValue({ ok: false, status: 403, json: async () => ({ error: { code: 'MISSING_SCOPE' } }) });
       const res = await request(app, 'GET', '/api/investors');
       expect(res.status).toBe(502);
-      expect(res.json.detail).toMatch(/MISSING_SCOPE/);
+      expect(res.json.detail).toBeUndefined();
+      expect(logger.error).toHaveBeenCalledWith(expect.objectContaining({ err: expect.stringMatching(/MISSING_SCOPE/) }), expect.any(String));
     });
 
     it('answers 502 when the Suite is not configured', async () => {
@@ -201,7 +205,8 @@ describe('investors routes: core fields from the Suite, child rows from MySQL', 
       globalThis.fetch = vi.fn();
       const res = await request(app, 'GET', '/api/investors');
       expect(res.status).toBe(502);
-      expect(res.json.detail).toMatch(/not configured/);
+      expect(res.json.detail).toBeUndefined();
+      expect(logger.error).toHaveBeenCalledWith(expect.objectContaining({ err: expect.stringMatching(/not configured/) }), expect.any(String));
       expect(globalThis.fetch).not.toHaveBeenCalled();
     });
 
@@ -338,6 +343,15 @@ describe('investors routes: core fields from the Suite, child rows from MySQL', 
         const res = await request(app, 'PUT', '/api/investors/7/primary-ae', { account_executive_mobile: null });
         expect(res.status).toBe(200);
       });
+    });
+
+    it('notes routes: a non-numeric id (a Suite lender key) answers 404 and touches no row', async () => {
+      role = 'admin';
+      let res = await request(app, 'GET', '/api/investors/acme/notes');
+      expect(res.status).toBe(404);
+      res = await request(app, 'POST', '/api/investors/acme/notes', { content: 'hi' });
+      expect(res.status).toBe(404);
+      expect(db.query).not.toHaveBeenCalled();
     });
 
     it('keeps the child editors: PUT /:id/team still works against MySQL', async () => {
