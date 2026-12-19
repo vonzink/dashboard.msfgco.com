@@ -1,4 +1,4 @@
-// Investor Details — team, lender IDs, mortgagee clauses, links, turn times, custom toggles
+// Investor Details — team, lender IDs, mortgagee clauses, links, turn times
 const express = require('express');
 const router = express.Router();
 const { requireAdmin } = require('../../middleware/userContext');
@@ -87,43 +87,6 @@ router.put('/:id/turn-times', requireAdmin, async (req, res, next) => {
     }
     const rows = await Investor.saveTurnTimes(req.params.id, turnTimes);
     res.json(rows);
-  } catch (error) { next(error); }
-});
-
-// GET /api/investors/:id/custom-toggles
-router.get('/:id/custom-toggles', async (req, res, next) => {
-  try {
-    const rows = await Investor.getCustomToggles(req.params.id);
-    res.json(rows);
-  } catch (error) { next(error); }
-});
-
-// POST /api/investors/:id/custom-toggles
-router.post('/:id/custom-toggles', requireAdmin, async (req, res, next) => {
-  try {
-    const { label, enabled, sort_order } = req.body;
-    if (!label || !label.trim()) {
-      return res.status(400).json({ error: 'label is required' });
-    }
-    const toggle = await Investor.createCustomToggle(req.params.id, { label, enabled, sort_order });
-    res.status(201).json(toggle);
-  } catch (error) { next(error); }
-});
-
-// PUT /api/investors/:id/custom-toggles/:toggleId
-router.put('/:id/custom-toggles/:toggleId', requireAdmin, async (req, res, next) => {
-  try {
-    const result = await Investor.updateCustomToggle(req.params.id, req.params.toggleId, req.body);
-    if (!result) return res.status(result === null ? 400 : 404).json({ error: result === null ? 'No fields to update' : 'Toggle not found' });
-    res.json(result);
-  } catch (error) { next(error); }
-});
-
-// DELETE /api/investors/:id/custom-toggles/:toggleId
-router.delete('/:id/custom-toggles/:toggleId', requireAdmin, async (req, res, next) => {
-  try {
-    await Investor.deleteCustomToggle(req.params.id, req.params.toggleId);
-    res.json({ success: true });
   } catch (error) { next(error); }
 });
 
