@@ -362,66 +362,13 @@ const calendarEventUpdate = calendarEvent.partial().refine(
   { message: 'At least one field is required' }
 );
 
-// ── Investors ──────────────────────────────
-const investor = z.object({
-  investor_key: optionalString(200),
-  name: trimmedString(200),
+// ── Investor primary AE (L2 removes this with the dashboard editor) ──
+const investorPrimaryAe = z.object({
   account_executive_name: optionalString(200),
-  account_executive_email: optionalString(200),
+  account_executive_email: z.string().trim().max(200).email().optional().nullable(),
   account_executive_mobile: optionalString(50),
   account_executive_address: optionalString(500),
-  states: optionalString(500),
-  best_programs: optionalString(2000),
-  minimum_fico: optionalString(20),
-  in_house_dpa: optionalString(500),
-  epo: optionalString(500),
-  in_house_servicing: optionalString(255),
-  adverse_action_notice: optionalString(2000),
-  credit_providers: optionalString(2000),
-  max_comp: optionalString(200),
-  underwriting_fee: optionalString(200),
-  servicing: z.union([z.boolean(), z.number()]).optional().nullable(),
-  manual_underwriting: z.union([z.boolean(), z.number()]).optional().nullable(),
-  non_qm: z.union([z.boolean(), z.number()]).optional().nullable(),
-  jumbo: z.union([z.boolean(), z.number()]).optional().nullable(),
-  subordinate_financing: z.union([z.boolean(), z.number()]).optional().nullable(),
-  review_wire_release: z.union([z.boolean(), z.number()]).optional().nullable(),
-  usda: z.union([z.boolean(), z.number()]).optional().nullable(),
-  land_loans: z.union([z.boolean(), z.number()]).optional().nullable(),
-  va_loans: z.union([z.boolean(), z.number()]).optional().nullable(),
-  bridge_loans: z.union([z.boolean(), z.number()]).optional().nullable(),
-  dscr: z.union([z.boolean(), z.number()]).optional().nullable(),
-  conventional: z.union([z.boolean(), z.number()]).optional().nullable(),
-  fha: z.union([z.boolean(), z.number()]).optional().nullable(),
-  bank_statement: z.union([z.boolean(), z.number()]).optional().nullable(),
-  asset_depletion: z.union([z.boolean(), z.number()]).optional().nullable(),
-  interest_only: z.union([z.boolean(), z.number()]).optional().nullable(),
-  itin_foreign_national: z.union([z.boolean(), z.number()]).optional().nullable(),
-  construction: z.union([z.boolean(), z.number()]).optional().nullable(),
-  renovation: z.union([z.boolean(), z.number()]).optional().nullable(),
-  manufactured: z.union([z.boolean(), z.number()]).optional().nullable(),
-  doctor: z.union([z.boolean(), z.number()]).optional().nullable(),
-  condo_non_warrantable: z.union([z.boolean(), z.number()]).optional().nullable(),
-  heloc_second: z.union([z.boolean(), z.number()]).optional().nullable(),
-  vantage_credit: z.union([z.boolean(), z.number()]).optional().nullable(),
-  scenario_desk: z.union([z.boolean(), z.number()]).optional().nullable(),
-  condo_review: z.union([z.boolean(), z.number()]).optional().nullable(),
-  exception_desk: z.union([z.boolean(), z.number()]).optional().nullable(),
-  website_url: optionalString(500),
-  logo_url: optionalString(500),
-  login_url: optionalString(500),
-  notes: optionalString(5000),
-  // Document form-fill fields
-  doc_4506c: optionalString(5000),
-  doc_mailing_address: optionalString(2000),
-  doc_ssa: optionalString(5000),
-  doc_other: optionalString(5000),
-});
-
-const investorUpdate = investor.extend({
-  is_active: z.union([z.boolean(), z.number()]).optional(),
-  account_executive_photo_url: optionalString(500),
-}).partial().refine(
+}).strict().refine(
   data => Object.keys(data).length > 0,
   { message: 'At least one field is required' }
 );
@@ -631,8 +578,7 @@ module.exports = {
   calendarSyncRun,
   task,
   taskUpdate,
-  investor,
-  investorUpdate,
+  investorPrimaryAe,
   mondayBoardUpdate,
   userUpdate,
   contentGenerate,

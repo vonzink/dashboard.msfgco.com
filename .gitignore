@@ -16,6 +16,7 @@ build/
 # Secrets / configs
 .env
 .env.*
+!backend/.env.example
 *secret*
 *private*
 *.pem

@@ -511,18 +511,6 @@ const ServerAPI = {
         return this.get(`/investors/${key}`);
     },
 
-    createInvestor(data) {
-        return this.post("/investors", data);
-    },
-
-    updateInvestor(idOrKey, data) {
-        return this.put(`/investors/${idOrKey}`, data);
-    },
-
-    deleteInvestor(idOrKey) {
-        return this.delete(`/investors/${idOrKey}`);
-    },
-
     // Investor tags (managed)
     getInvestorTags() {
         return this.get('/investors/tags');
@@ -604,20 +592,6 @@ const ServerAPI = {
     },
     deleteInvestorDoc(investorId, docId) {
         return this.delete(`/investors/${investorId}/documents/${docId}`);
-    },
-
-    /** Investor custom toggles */
-    getInvestorCustomToggles(investorId) {
-        return this.get(`/investors/${investorId}/custom-toggles`);
-    },
-    createInvestorCustomToggle(investorId, data) {
-        return this.post(`/investors/${investorId}/custom-toggles`, data);
-    },
-    updateInvestorCustomToggle(investorId, toggleId, data) {
-        return this.put(`/investors/${investorId}/custom-toggles/${toggleId}`, data);
-    },
-    deleteInvestorCustomToggle(investorId, toggleId) {
-        return this.delete(`/investors/${investorId}/custom-toggles/${toggleId}`);
     },
 
     // ========================================

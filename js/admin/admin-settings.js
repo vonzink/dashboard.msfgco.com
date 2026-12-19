@@ -1961,8 +1961,7 @@ ${qrPanel}
         '<td>' + escHtml(inv.states || '--') + '</td>' +
         '<td>' + escHtml(inv.best_programs || '--') + '</td>' +
         '<td>' +
-          '<button class="btn btn-sm btn-secondary inv-edit-btn" data-key="' + escHtml(inv.investor_key) + '" title="Edit"><i class="fas fa-pen"></i></button> ' +
-          '<button class="btn btn-sm btn-danger inv-delete-btn" data-id="' + inv.id + '" data-name="' + escHtml(inv.name) + '" title="Delete"><i class="fas fa-trash"></i></button>' +
+          '<button class="btn btn-sm btn-secondary inv-edit-btn" data-key="' + escHtml(inv.investor_key) + '" title="Open"><i class="fas fa-pen"></i></button>' +
         '</td>' +
         '</tr>';
       }).join('');
@@ -1971,58 +1970,9 @@ ${qrPanel}
       tbody.querySelectorAll('.inv-edit-btn').forEach(btn => {
         btn.addEventListener('click', () => showInvestorProfile(btn.dataset.key));
       });
-
-      // Delete buttons
-      tbody.querySelectorAll('.inv-delete-btn').forEach(btn => {
-        btn.addEventListener('click', () => deleteInvestor(btn.dataset.id, btn.dataset.name));
-      });
     } catch (err) {
       console.error('Load investors error:', err);
       tbody.innerHTML = '<tr><td colspan="5" class="state-msg" style="color:#e74c3c;"><p>Failed to load investors.</p></td></tr>';
-    }
-  }
-
-  // --- Quick Add / Edit form ---
-  const invQuickForm = document.getElementById('investorQuickForm');
-  const invQuickFormTitle = document.getElementById('investorQuickFormTitle');
-
-  document.getElementById('addInvestorBtn').addEventListener('click', () => {
-    document.getElementById('invNameInput').value = '';
-    document.getElementById('invAeNameInput').value = '';
-    invQuickFormTitle.textContent = 'Add Investor';
-    invQuickForm.classList.add('active');
-  });
-
-  document.getElementById('invQuickCancelBtn').addEventListener('click', () => {
-    invQuickForm.classList.remove('active');
-  });
-
-  document.getElementById('invQuickSaveBtn').addEventListener('click', async () => {
-    const name = document.getElementById('invNameInput').value.trim();
-    if (!name) return alert('Please enter an investor name.');
-
-    try {
-      await api('/investors', {
-        method: 'POST',
-        body: JSON.stringify({
-          name: name,
-          account_executive_name: document.getElementById('invAeNameInput').value.trim() || null,
-        }),
-      });
-      invQuickForm.classList.remove('active');
-      loadInvestors();
-    } catch (err) {
-      alert('Error: ' + err.message);
-    }
-  });
-
-  async function deleteInvestor(id, name) {
-    if (!confirm('Delete investor "' + name + '"? This cannot be undone.')) return;
-    try {
-      await api('/investors/' + id, { method: 'DELETE' });
-      loadInvestors();
-    } catch (err) {
-      alert('Error: ' + err.message);
     }
   }
 
@@ -2038,7 +1988,6 @@ ${qrPanel}
       // Hide table, show profile
       document.getElementById('investorsTable').style.display = 'none';
       document.getElementById('investorListToolbar').style.display = 'none';
-      invQuickForm.classList.remove('active');
       document.getElementById('investorProfileView').style.display = 'block';
       document.getElementById('invProfileTitle').textContent = data.name + ' — Profile';
       document.getElementById('invProfileName').textContent = data.name;
@@ -2066,13 +2015,14 @@ ${qrPanel}
       // Logo
       loadInvestorLogo(data);
 
-      // Active toggle
-      const activeToggle = document.getElementById('invActiveToggle');
+      // Active status (read only; edited in the Suite)
       const activeLabel = document.getElementById('invActiveLabel');
       const isActive = data.is_active === 1 || data.is_active === true;
-      activeToggle.checked = isActive;
       activeLabel.textContent = isActive ? 'Active' : 'Inactive';
       activeLabel.style.color = isActive ? '#8cc63E' : '#e74c3c';
+
+      // A lender created in the Suite has no MySQL row: hide the child editors.
+      setInvestorChildEditorsVisible(currentInvestorId != null);
     } catch (err) {
       alert('Error loading investor: ' + err.message);
     }
@@ -2086,28 +2036,26 @@ ${qrPanel}
     currentInvestorData = null;
   }
 
+  // The child editors (AEs, team, lender ids, clauses, links, documents, logo,
+  // AE photo) write MySQL rows by numeric id. A lender that exists only in the
+  // Suite has no such row, so they are hidden for it.
+  function setInvestorChildEditorsVisible(visible) {
+    const display = visible ? '' : 'none';
+    document.querySelectorAll('#invProfileTabs .profile-tab:not([data-inv-tab="inv-basic"])').forEach(t => { t.style.display = display; });
+    ['invLogoControls', 'invAePhotoRow', 'invAesGroup', 'invPrimaryAeSaveGroup'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.style.display = display;
+    });
+    ['invEditAeName', 'invEditAeEmail', 'invEditAePhone'].forEach(id => {
+      document.getElementById(id).disabled = !visible;
+    });
+    document.getElementById('invLogoContainer').style.pointerEvents = visible ? '' : 'none';
+  }
+
   // Back button
   document.getElementById('invProfileBackBtn').addEventListener('click', () => {
     hideInvestorProfile();
     loadInvestors();
-  });
-
-  // Active toggle in profile
-  document.getElementById('invActiveToggle').addEventListener('change', async (e) => {
-    if (!currentInvestorId) return;
-    const label = document.getElementById('invActiveLabel');
-    try {
-      const result = await api('/investors/' + currentInvestorId + '/toggle-active', { method: 'PATCH' });
-      if (result) {
-        const nowActive = result.is_active === 1 || result.is_active === true;
-        e.target.checked = nowActive;
-        label.textContent = nowActive ? 'Active' : 'Inactive';
-        label.style.color = nowActive ? '#8cc63E' : '#e74c3c';
-      }
-    } catch (err) {
-      console.error('Toggle active error:', err);
-      e.target.checked = !e.target.checked;
-    }
   });
 
   // Investor sub-tab switching (scoped to investor profile)
@@ -2137,8 +2085,8 @@ ${qrPanel}
     document.getElementById('invEditAdverseActionNotice').value = data.adverse_action_notice || '';
     document.getElementById('invEditCreditProviders').value = data.credit_providers || '';
     document.getElementById('invEditNotes').value = data.notes || '';
-    // Custom toggles
-    loadCustomToggles();
+    // Custom toggles (read only, from the Suite)
+    renderCustomToggles(data.customToggles || []);
     // Toggle fields
     document.getElementById('invToggleConventional').checked = !!data.conventional;
     document.getElementById('invToggleFha').checked = !!data.fha;
@@ -2287,6 +2235,24 @@ ${qrPanel}
     container.appendChild(row);
   }
 
+  // Primary AE contact (MySQL-only). Temporary: L2 moves it to the Suite.
+  document.getElementById('invPrimaryAeSaveBtn').addEventListener('click', async () => {
+    if (!currentInvestorId) return;
+    try {
+      await api('/investors/' + currentInvestorId + '/primary-ae', {
+        method: 'PUT',
+        body: JSON.stringify({
+          account_executive_name: document.getElementById('invEditAeName').value.trim() || null,
+          account_executive_email: document.getElementById('invEditAeEmail').value.trim() || null,
+          account_executive_mobile: document.getElementById('invEditAePhone').value.trim() || null,
+        }),
+      });
+      alert('Primary AE saved!');
+    } catch (err) {
+      alert('Error: ' + err.message);
+    }
+  });
+
   document.getElementById('invAddAeBtn').addEventListener('click', () => addAeRow());
 
   document.getElementById('invAesSaveBtn').addEventListener('click', async () => {
@@ -2306,69 +2272,6 @@ ${qrPanel}
         body: JSON.stringify({ aes }),
       });
       alert('Additional AEs saved!');
-    } catch (err) {
-      alert('Error: ' + err.message);
-    }
-  });
-
-  // Save Basic Info
-  document.getElementById('invBasicSaveBtn').addEventListener('click', async () => {
-    if (!currentInvestorId) return;
-    try {
-      await api('/investors/' + currentInvestorId, {
-        method: 'PUT',
-        body: JSON.stringify({
-          name: document.getElementById('invEditName').value.trim(),
-          account_executive_name: document.getElementById('invEditAeName').value.trim() || null,
-          account_executive_email: document.getElementById('invEditAeEmail').value.trim() || null,
-          account_executive_mobile: document.getElementById('invEditAePhone').value.trim() || null,
-          states: document.getElementById('invEditStates').value.trim() || null,
-          best_programs: document.getElementById('invEditBestPrograms').value.trim() || null,
-          minimum_fico: document.getElementById('invEditMinFico').value.trim() || null,
-          in_house_dpa: document.getElementById('invEditDpa').value.trim() || null,
-          epo: document.getElementById('invEditEpo').value.trim() || null,
-          max_comp: document.getElementById('invEditMaxComp').value || null,
-          underwriting_fee: document.getElementById('invEditUnderwritingFee').value.trim() || null,
-          in_house_servicing: document.getElementById('invEditInHouseServicing').value.trim() || null,
-          adverse_action_notice: document.getElementById('invEditAdverseActionNotice').value.trim() || null,
-          credit_providers: document.getElementById('invEditCreditProviders').value.trim() || null,
-          notes: document.getElementById('invEditNotes').value.trim() || null,
-          // Agency/Gov
-          conventional: document.getElementById('invToggleConventional').checked ? 1 : 0,
-          fha: document.getElementById('invToggleFha').checked ? 1 : 0,
-          va_loans: document.getElementById('invToggleVaLoans').checked ? 1 : 0,
-          usda: document.getElementById('invToggleUsda').checked ? 1 : 0,
-          jumbo: document.getElementById('invToggleJumbo').checked ? 1 : 0,
-          // Non-Agency
-          non_qm: document.getElementById('invToggleNonQm').checked ? 1 : 0,
-          dscr: document.getElementById('invToggleDscr').checked ? 1 : 0,
-          bank_statement: document.getElementById('invToggleBankStatement').checked ? 1 : 0,
-          asset_depletion: document.getElementById('invToggleAssetDepletion').checked ? 1 : 0,
-          interest_only: document.getElementById('invToggleInterestOnly').checked ? 1 : 0,
-          itin_foreign_national: document.getElementById('invToggleItinForeignNational').checked ? 1 : 0,
-          // Specialty
-          bridge_loans: document.getElementById('invToggleBridgeLoans').checked ? 1 : 0,
-          land_loans: document.getElementById('invToggleLandLoans').checked ? 1 : 0,
-          construction: document.getElementById('invToggleConstruction').checked ? 1 : 0,
-          renovation: document.getElementById('invToggleRenovation').checked ? 1 : 0,
-          manufactured: document.getElementById('invToggleManufactured').checked ? 1 : 0,
-          doctor: document.getElementById('invToggleDoctor').checked ? 1 : 0,
-          condo_non_warrantable: document.getElementById('invToggleCondoNonWarrantable').checked ? 1 : 0,
-          subordinate_financing: document.getElementById('invToggleSubFin').checked ? 1 : 0,
-          heloc_second: document.getElementById('invToggleHelocSecond').checked ? 1 : 0,
-          vantage_credit: document.getElementById('invToggleVantageCredit').checked ? 1 : 0,
-          // Services
-          manual_underwriting: document.getElementById('invToggleManualUw').checked ? 1 : 0,
-          servicing: document.getElementById('invToggleServicing').checked ? 1 : 0,
-          scenario_desk: document.getElementById('invToggleScenarioDesk').checked ? 1 : 0,
-          condo_review: document.getElementById('invToggleCondoReview').checked ? 1 : 0,
-          exception_desk: document.getElementById('invToggleExceptionDesk').checked ? 1 : 0,
-          review_wire_release: document.getElementById('invToggleWireReview').checked ? 1 : 0,
-        }),
-      });
-      document.getElementById('invProfileTitle').textContent = document.getElementById('invEditName').value.trim() + ' — Profile';
-      document.getElementById('invProfileName').textContent = document.getElementById('invEditName').value.trim();
-      alert('Basic info saved!');
     } catch (err) {
       alert('Error: ' + err.message);
     }
@@ -2739,70 +2642,20 @@ ${qrPanel}
     loadInvestorDocs();
   }
 
-  // ========== Custom Toggles ==========
-  async function loadCustomToggles() {
-    if (!currentInvestorId) return;
-    const list = document.getElementById('invCustomTogglesList');
-    list.innerHTML = '<span style="color:#999;font-size:0.85rem;">Loading...</span>';
-    try {
-      const toggles = await api('/investors/' + currentInvestorId + '/custom-toggles');
-      renderCustomToggles(toggles || []);
-    } catch (err) {
-      list.innerHTML = '<span style="color:#e74c3c;font-size:0.85rem;">Failed to load</span>';
-    }
-  }
-
+  // ========== Custom Toggles (read only; edited in the Suite) ==========
   function renderCustomToggles(toggles) {
     const list = document.getElementById('invCustomTogglesList');
     if (!toggles.length) {
-      list.innerHTML = '<span style="color:#999;font-size:0.85rem;">No custom toggles. Click "Add Custom" to create one.</span>';
+      list.innerHTML = '<span style="color:#999;font-size:0.85rem;">No custom toggles.</span>';
       return;
     }
     list.innerHTML = toggles.map(t =>
-      '<label style="display:flex; align-items:center; gap:6px; padding:4px 10px; background:#f5f5f5; border-radius:6px; font-weight:400; cursor:pointer;">' +
-        '<input type="checkbox" class="custom-toggle-cb" data-id="' + t.id + '"' + (t.enabled ? ' checked' : '') + '>' +
+      '<label style="display:flex; align-items:center; gap:6px; padding:4px 10px; background:#f5f5f5; border-radius:6px; font-weight:400;">' +
+        '<input type="checkbox" disabled' + (t.enabled ? ' checked' : '') + '>' +
         '<span>' + escHtml(t.label) + '</span>' +
-        '<button type="button" class="custom-toggle-del" data-id="' + t.id + '" title="Delete" style="background:none;border:none;color:#dc3545;cursor:pointer;padding:0 2px;font-size:0.85rem;"><i class="fas fa-times"></i></button>' +
       '</label>'
     ).join('');
-
-    // Bind toggle change
-    list.querySelectorAll('.custom-toggle-cb').forEach(cb => {
-      cb.addEventListener('change', async () => {
-        try {
-          await api('/investors/' + currentInvestorId + '/custom-toggles/' + cb.dataset.id, {
-            method: 'PUT',
-            body: JSON.stringify({ enabled: cb.checked }),
-          });
-        } catch (err) { alert('Failed to update toggle'); cb.checked = !cb.checked; }
-      });
-    });
-
-    // Bind delete
-    list.querySelectorAll('.custom-toggle-del').forEach(btn => {
-      btn.addEventListener('click', async (e) => {
-        e.preventDefault();
-        if (!confirm('Delete this custom toggle?')) return;
-        try {
-          await api('/investors/' + currentInvestorId + '/custom-toggles/' + btn.dataset.id, { method: 'DELETE' });
-          loadCustomToggles();
-        } catch (err) { alert('Failed to delete'); }
-      });
-    });
   }
-
-  document.getElementById('invAddCustomToggleBtn')?.addEventListener('click', async () => {
-    if (!currentInvestorId) return alert('Save investor first');
-    const label = prompt('Custom toggle label (e.g. "Foreign Borrowers", "Reverse Mortgage"):');
-    if (!label || !label.trim()) return;
-    try {
-      await api('/investors/' + currentInvestorId + '/custom-toggles', {
-        method: 'POST',
-        body: JSON.stringify({ label: label.trim(), enabled: true }),
-      });
-      loadCustomToggles();
-    } catch (err) { alert('Failed to add toggle: ' + err.message); }
-  });
 
   // Per-doc type options shown in the table dropdown — must match the
   // whitelist in backend/routes/investors/documents.js (ALLOWED_DOCUMENT_CLASSIFICATIONS).

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  notification, calendarEvent, scheduleEntry, scheduleEntryUpdate, scheduleEntryQuery, task, taskUpdate, investor,
+  notification, calendarEvent, scheduleEntry, scheduleEntryUpdate, scheduleEntryQuery, task, taskUpdate,
   calendarSyncConnectionStart, calendarSyncRun, scheduleEntryVisibilityUpdate,
   contentGenerate, contentItemUpdate, contentTemplate, contentTemplateUpdate,
   contentPublishBatch, guidelineUpload, guidelineSearch,
@@ -346,29 +346,6 @@ describe('taskUpdate schema', () => {
     // .partial() makes all fields optional; defaults like priority='medium' fill in,
     // so Object.keys(data).length > 0 passes the refine check
     expect(taskUpdate.safeParse({}).success).toBe(true);
-  });
-});
-
-// ── Investor ─────────────────────────────────
-describe('investor schema', () => {
-  it('accepts valid investor', () => {
-    expect(investor.safeParse({ name: 'Test Bank' }).success).toBe(true);
-  });
-
-  it('rejects missing name', () => {
-    expect(investor.safeParse({}).success).toBe(false);
-  });
-
-  it('accepts all optional fields', () => {
-    const result = investor.safeParse({
-      name: 'Test',
-      account_executive_name: 'Jane',
-      account_executive_email: 'jane@test.com',
-      states: 'WV, VA',
-      minimum_fico: '640',
-      website_url: 'https://test.com',
-    });
-    expect(result.success).toBe(true);
   });
 });
 
